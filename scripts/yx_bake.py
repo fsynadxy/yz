@@ -70,16 +70,21 @@ if "face" in MODE:
 
 if "body" in MODE:
     import cv2
-    B = np.load(os.path.dirname(SCN) + "/body_uv.npz"); n = 2048; bv, bn, T, UV, C = B["V"], B["N"], B["T"], B["UV"], B["C"]; pos = np.zeros((n, n, 3), np.float32); nor = np.zeros((n, n, 3), np.float32); col = np.zeros((n, n, 3), np.float32); cov = np.zeros((n, n), bool); px = np.stack([UV[..., 0] * n - .5, (1 - UV[..., 1]) * n - .5], -1)
+    B = np.load(os.path.dirname(SCN) + "/body_uv.npz"); n = 2048; bv, bn, T, UV, C = B["V"], B["N"], B["T"], B["UV"], B["C"]; pos = np.zeros((n, n, 3), np.float32); nor = np.zeros((n, n, 3), np.float32); col = np.zeros((n, n, 3), np.float32); arm = np.zeros((n, n), np.float32); cov = np.zeros((n, n), bool); px = np.stack([UV[..., 0] * n - .5, (1 - UV[..., 1]) * n - .5], -1)
     for t in range(len(T)):                                                     # barycentric raster of the body UV map
         a, b, c = px[t]; x0, y0 = np.floor(px[t].min(0) - 1).astype(int); x1, y1 = np.ceil(px[t].max(0) + 1).astype(int); x0, y0 = max(x0, 0), max(y0, 0); x1, y1 = min(x1, n - 1), min(y1, n - 1); d = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])
         if abs(d) < 1e-9 or x1 < x0 or y1 < y0: continue
         X, Y = np.meshgrid(np.arange(x0, x1 + 1), np.arange(y0, y1 + 1)); w1 = ((X - a[0]) * (c[1] - a[1]) - (Y - a[1]) * (c[0] - a[0])) / d; w2 = ((b[0] - a[0]) * (Y - a[1]) - (b[1] - a[1]) * (X - a[0])) / d; w0 = 1 - w1 - w2; m = (w0 > -.02) & (w1 > -.02) & (w2 > -.02)
         if not m.any(): continue
-        W = np.stack([w0[m], w1[m], w2[m]], 1); yy, xx = Y[m], X[m]; pos[yy, xx] = W @ bv[T[t]]; nor[yy, xx] = W @ bn[T[t]]; col[yy, xx] = W @ C[T[t]][:, :3]; cov[yy, xx] = True
+        W = np.stack([w0[m], w1[m], w2[m]], 1); yy, xx = Y[m], X[m]; pos[yy, xx] = W @ bv[T[t]]; nor[yy, xx] = W @ bn[T[t]]; col[yy, xx] = W @ C[T[t]][:, :3]; arm[yy, xx] = 1 - W @ C[T[t]][:, 3]; cov[yy, xx] = True
     I = np.where(cov.ravel())[0]; Pp = pos.reshape(-1, 3)[I]; Nn = nor.reshape(-1, 3)[I]; Nn /= np.maximum(np.linalg.norm(Nn, axis=1, keepdims=True), 1e-9); S = scene(lambda q: not q.startswith(("YX_Lash", "YX_Brow", "YX_Stars", "YX_Body", "YX_Hair", "YX_Acc", "YX_Eye", "YX_Iris"))); nh = Nn.copy(); nh[:, 2] = 0; up = np.array([0, 0, 1.0], np.float32) + nh * 2.1; up /= np.linalg.norm(up, axis=1, keepdims=True); hit = np.zeros(len(I), np.float32); K = 9
     for j in range(K): r = S.run((Pp + Nn * 1.2e-3).astype(np.float32), (up + rng.normal(size=3) * .030).astype(np.float32), query="DISTANCE"); hit += (r < .15)
     sh = np.zeros(n * n, np.float32); sh[I] = hit / K; sh = cv2.GaussianBlur(sh.reshape(n, n), (0, 0), 1.3); az = np.arctan2(pos[..., 0], -pos[..., 1] - .02); hem = .859 + .0045 * np.cos(az * 9 + .6) + .003 * np.cos(az * 17 + 2); th = np.clip((pos[..., 2] - hem) / .0035, 0, 1); leg = cov & (pos[..., 2] < .96) & (np.abs(pos[..., 0]) < .178); sh = np.where(leg, cv2.GaussianBlur(np.where(leg, th, 0).astype(np.float32), (0, 0), .9), sh); lin = np.where(col <= .0031308, col * 12.92, 1.055 * np.maximum(col, 1e-6) ** (1 / 2.4) - .055); SHADE = 1 - .85 * sh[..., None] * (1 - np.array([.925, .855, .905]))
+    # the trunk under the base suit is the unpainted blank of the figure (pale lavender) with a fine seam line; it always lies inside of the suit
+    from yx_parts import suit_top
+    px_, py_, pz_ = pos[..., 0], pos[..., 1], pos[..., 2]; hi = suit_top(np.degrees(np.abs(np.arctan2(px_, -(py_ + .030))))) - .007; lo = .925 - .039 * np.exp(-(px_ / .036) ** 2)
+    e = np.where(cov, np.minimum(np.minimum(pz_ - lo, hi - pz_), (.30 - arm) * .10), -1.0).astype(np.float32); bl = np.clip(e / .0016 + .5, 0, 1)[..., None]; seam = np.exp(-(e / .0011) ** 2)[..., None] * .45
+    lin = lin * (1 - bl) + np.array([.918, .900, .950]) * bl; lin = lin * (1 - seam) + np.array([.735, .690, .790]) * seam
     def paint(im, path):
         """pencil marks on clavicles and knees, bleed past the islands, save"""
         z = pos[..., 2]; x = pos[..., 0]; y = pos[..., 1]; ax = np.abs(x)                                                      # pencil marks: clavicles, knees

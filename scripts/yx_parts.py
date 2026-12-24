@@ -18,11 +18,6 @@ PARTS = [("Body", "裸模", ("YX_Head", "YX_Eye", "YX_Iris", "YX_Lash", "YX_Brow
 NAME = {k: n for k, n, _ in PARTS}
 
 
-def is_bare(worn):
-    """True while the trunk of the body is not covered: the skin is then shown as a plain porcelain mannequin."""
-    return not ("Base" in worn or ("Bodice" in worn and "Skirt" in worn))
-
-
 ORDER = [k for k, _, _ in PARTS]
 
 
@@ -30,3 +25,8 @@ def part_of(name):
     for k, _, pre in PARTS:
         if name.startswith(pre): return k
     return None
+
+
+def suit_top(phi, hi=1.297):
+    """Upper edge of the base suit over the angle (0 front, 180 back): dips under the arms."""
+    import numpy as np; return hi + np.interp(phi, [0, 48, 72, 88, 104, 128, 180], [0, 0, -.022, -.038, -.036, -.018, -.012])

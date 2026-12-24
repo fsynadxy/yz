@@ -6,6 +6,9 @@ import yx_common; from yx_common import *
 import yx_body as BD
 
 
+from yx_parts import suit_top
+
+
 def build():
     P, F, I = BD.build(); V, F2, vs = BD.trimmed(P, F, I)
     uv_all = BD.uvs(); luv = []; k = 0; keep = set(vs.tolist()); idx = {int(v): i for i, v in enumerate(vs)}
@@ -39,7 +42,7 @@ def build():
     ng = json.load(open(BD.HERE + "/data/mh_groups.json")); nail = np.isin(vs, ng["fingernails"])
     c[nail] = np.array([.965, .835, .862])
     srgb2lin = lambda a: np.where(a <= .04045, a / 12.92, ((a + .055) / 1.055) ** 2.4)
-    col[:, :3] = srgb2lin(np.clip(c, 0, 1)); set_attr(me, "Col", col)
+    col[:, :3] = srgb2lin(np.clip(c, 0, 1)); col[:, 3] = 1 - I["warm"][vs]; set_attr(me, "Col", col)
     set_attr(me, "AO", np.ones(len(V)))
     arm = I["warm"][vs]; np.savez_compressed(WORK + "/body_cache.npz", V=V, F=np.array([list(f) + [-1] * (4 - len(f)) for f in F2]), warm=arm, whand=I["whand"][vs])
     return o
@@ -63,7 +66,7 @@ def base_suit(mats, lo=.918, hi=1.297):
     from yx_geo import tube, Bag
     from scipy.ndimage import gaussian_filter1d
     o = bpy.data.objects["YX_Body"]; me = o.data; V = get_co(me); n = np.empty(len(V) * 3); me.vertices.foreach_get("normal", n); n = n.reshape(-1, 3); w = np.load(WORK + "/body_cache.npz")["warm"]
-    F = [tuple(p.vertices) for p in me.polygons]; phi = np.degrees(np.abs(np.arctan2(V[:, 0], -(V[:, 1] + .030)))); top = hi + np.interp(phi, [0, 48, 72, 88, 104, 128, 180], [0, 0, -.022, -.038, -.036, -.018, -.012]); k = (V[:, 2] > lo) & (V[:, 2] < top) & (w < .4); F = [f for f in F if all(k[i] for i in f)]; u = sorted({i for f in F for i in f}); m = {v: i for i, v in enumerate(u)}; B0, N0 = V[u], n[u]; G = [[m[i] for i in f] for f in F]; P = B0 + N0 * .0012
+    F = [tuple(p.vertices) for p in me.polygons]; phi = np.degrees(np.abs(np.arctan2(V[:, 0], -(V[:, 1] + .030)))); top = suit_top(phi, hi); k = (V[:, 2] > lo) & (V[:, 2] < top) & (w < .4); F = [f for f in F if all(k[i] for i in f)]; u = sorted({i for f in F for i in f}); m = {v: i for i, v in enumerate(u)}; B0, N0 = V[u], n[u]; G = [[m[i] for i in f] for f in F]; P = B0 + N0 * .0012
     e = {}
     for f in G:
         for i in range(len(f)): a = tuple(sorted((f[i], f[(i + 1) % len(f)]))); e[a] = e.get(a, 0) + 1

@@ -26,7 +26,7 @@ def show(c, on):
 
 
 def refresh(ctx):
-    """The drivers of scene["yx_open"] and scene["yx_bare"] follow the collections: baked shade off, porcelain skin on the bare mannequin."""
+    """The driver of scene["yx_open"] follows the collections: baked shade of missing parts goes away."""
     ctx.scene.update_tag(); ctx.view_layer.update()
     for w in ctx.window_manager.windows:
         for a in w.screen.areas: a.tag_redraw()

@@ -30,8 +30,8 @@ def structure():
     for c in [q for q in bpy.data.collections if q != root and q not in keep and not q.all_objects]: bpy.data.collections.remove(c)
     bpy.data.collections["YX_HairGuides"].color_tag = "COLOR_04"; bpy.data.collections["YX_Cameras"].color_tag = "COLOR_08"
     # the skin follows the outliner without any script: drivers read the visibility of the collections (monitor and eye icon)
-    vl = bpy.context.view_layer; part = {c["yx_part"]: c for c in keep if "yx_part" in c}; yx_mat.scene_light(); H_ = lambda k: f"max(c{k},l{k})"
-    for prop, ks, ex in (("yx_open", [k for k in part if k != "Body"], None), ("yx_bare", ["Base", "Bodice", "Skirt"], f"{H_('Base')} * max({H_('Bodice')}, {H_('Skirt')})")):
+    vl = bpy.context.view_layer; part = {c["yx_part"]: c for c in keep if "yx_part" in c}; yx_mat.scene_light();
+    for prop, ks, ex in (("yx_open", [k for k in part if k != "Body"], None),):
         s.driver_remove(f'["{prop}"]'); d = s.driver_add(f'["{prop}"]').driver; d.type = "SCRIPTED"
         for k in ks:
             for a, id_, tp, path in (("c", part[k], "COLLECTION", "hide_viewport"), ("l", s, "SCENE", f'view_layers["{vl.name}"].layer_collection.children["{root.name}"].children["{part[k].name}"].hide_viewport')): v = d.variables.new(); v.name = a + k; t = v.targets[0]; t.id_type = tp; t.id = id_; t.data_path = path
@@ -69,9 +69,9 @@ def settings():
 材质全部为自发光卡通着色，不需要灯光。主光方向 = 场景自定义属性 yx_light（指向光源的世界向量）。
 描边 = 每个物体上的 YX_Outline（实体化修改器，反转法线）。
 大纲从 00_裸模 开始，按穿着顺序每件一个集合：贴身打底、衣身、短裙、腰带、翻领、宽袖、外摆、靴、颈带、头发、发饰。
-点集合的眼睛就能取下这一件；裸模在衣服里面是完整的，没有镂空。只留 00_裸模 时不带任何衣物饰品，显示为素瓷灰的光面人模。
+点集合的眼睛就能取下这一件；裸模在衣服里面是完整的，没有镂空。只留 00_裸模 时不带任何衣物饰品，保持上色。
 N 面板 > 银星：逐件穿脱、单独查看、素模材质、布线、描边（面板代码 = 文本 YX_部件面板.py，没有出现时点运行脚本）。
-场景属性 yx_open：取下任何一件后变为 1，去掉衣服和头发留下的烘焙阴影。yx_bare：躯干没有衣物时变为 1，皮肤显示为素瓷灰。两者由驱动器跟随大纲，不需要运行脚本。
+场景属性 yx_open：取下任何一件后变为 1，去掉衣服和头发留下的烘焙阴影。由驱动器跟随大纲，不需要运行脚本。
 头发物体名对应设定集 L01-L08。顶点属性 LAO / RING / STRAND / HL 是烘焙用数据。
 YX_HairGuides 是每一束头发的中心线，留给下一阶段的骨骼与弹簧。
 脚本化重建方法见仓库 README。

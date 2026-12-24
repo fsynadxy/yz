@@ -5,8 +5,8 @@ import sys, os
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import yx_mat
 from yx_common import *
-from yx_parts import ORDER, part_of, is_bare
-for _p in ("yx_open", "yx_bare"): bpy.context.scene.driver_remove(f'["{_p}"]')          # set by hand in wear()
+from yx_parts import ORDER, part_of
+for _p in ("yx_open",): bpy.context.scene.driver_remove(f'["{_p}"]')          # set by hand in wear()
 
 OUT = sys.argv[1]; os.makedirs(OUT, exist_ok=True); SPP = int(os.environ.get("YX_SPP", "24"))
 #         yaw, pitch, centre x, y, z, width, height, picture height
@@ -35,7 +35,7 @@ def wear(keys, hide=()):
     k = keys.split()
     for o in bpy.data.objects:
         if o.type == "MESH": o.hide_render = part_of(o.name) not in k or bool(hide and o.name.startswith(hide))
-    bpy.context.scene["yx_open"] = 0.0 if len(k) == len(ORDER) else 1.0; bpy.context.scene["yx_bare"] = 1.0 if is_bare(k) else 0.0
+    bpy.context.scene["yx_open"] = 0.0 if len(k) == len(ORDER) else 1.0
 
 
 F02 = (35.87, (.00204, .00148, 1.5149), .31726, -12.2)                          # camera of the 3/4 view F02, solved from eyes, nose, mouth and chin: yaw, centre, width, roll
@@ -54,7 +54,7 @@ def wire(o, r):
 def main(names):
     ALL = ("YX_",)
     for n in names:
-        show(ALL); modifiers("YX_Outline", True); bpy.context.scene["yx_open"] = bpy.context.scene["yx_bare"] = 0.0; bpy.context.view_layer.material_override = None
+        show(ALL); modifiers("YX_Outline", True); bpy.context.scene["yx_open"] = 0.0; bpy.context.view_layer.material_override = None
         if n.startswith("CAM_"): import yx_finish_cams as K; yaw, cx, cy, cz, w, h, res, d = K.CAMS[n]; snap(n, yaw, cx, cy, cz, w, h, res, persp=d)
         elif n in CLOSE: yaw, p, cx, cy, cz, w, h, res = CLOSE[n]; snap(n, yaw, cx, cy, cz, w, h, res, pitch=p)
         elif n == "inner":                                                      # U01-U03: only the inner garment
@@ -68,7 +68,7 @@ def main(names):
             for k, box in PIECE.items():
                 wear(k); snap(f"piece_{k}", box[0], *box[2:], 1100); snap(f"pieceb_{k}", box[1], *box[2:], 1100)
         elif n == "barehead":                                                   # the head without hair, same framing as the F sheets
-            wear("Body"); bpy.context.scene["yx_bare"] = 0.0
+            wear("Body")
             for y in (0, 32, 90, 150): snap(f"bare_{y}", y, 0, 0, 1.5264, .3139, .3139, 1300)
             snap("bare_f02", F02[0], *F02[1], F02[2], F02[2], 1300, roll=F02[3])
         elif n == "mannequin":                                                  # the base body without any garment or ornament

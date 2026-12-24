@@ -7,4 +7,5 @@ d.createExtension(EXTMeshoptCompression).setRequired(true).setEncoderOptions({me
 await io.write('viewer.glb',d); console.log('viewer.glb',(fs.statSync('viewer.glb').size/1e6).toFixed(2),'MB');
 const S = {}, T = process.argv[3] || '../../textures/src';                         // skin without the shadows of clothes and hair, for the inspection views
 for (const [k, f, n] of [['Skin_Head', 'T_YX_Skin_Head_base.png', 2048], ['Skin_Body', 'T_YX_Skin_Body_base.png', 1024]]) S[k] = 'data:image/webp;base64,' + (await sharp(T + '/' + f).resize(n, n).webp({quality: 90}).toBuffer()).toString('base64');
+for (const k of ['Gold', 'Silver', 'Black', 'Pearl', 'Crystal']) S['MC_' + k] = 'data:image/webp;base64,' + (await sharp(T + '/../T_YX_MC_' + k + '.png').resize(256, 256).webp({quality: 92}).toBuffer()).toString('base64');
 fs.writeFileSync('skins.json', JSON.stringify(S)); console.log('skins.json', (fs.statSync('skins.json').size / 1e6).toFixed(2), 'MB');
