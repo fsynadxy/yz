@@ -124,7 +124,7 @@ def s8():
 
 
 def s9():
-    save(sheet(9, "布线与发束分层", "上：头部四边面布线（眼圈、口圈为闭合循环，含口腔与眼窝），手部与服装布线。下：发束按设定集 L01 – L08 分层着色。", [[(view(n) if n != "wire_hand" else view(n).crop((0, 0, 900, 780)), t) for n, t in (("wire_face", "面部正面"), ("wire_face34", "面部 3/4"), ("wire_hand", "手部"), ("wire_dress", "翻领、袖层与褶裙"))], [(view(n), t) for n, t in (("layers_front", "L01 粉 · L02 橙 · L03 黄 · L06 紫"), ("layers_side", "L04 蓝（内层深蓝）· L05 绿"), ("layers_back", "背面"))]], [1050, 1300]), "09_布线与发束分层")
+    save(sheet(9, "布线与发束分层", "上：头部以四边面为主的布线（眼圈、口圈为闭合循环，鼻梁局部加密，含口腔与眼窝），手部与服装布线。下：发束按设定集 L01 – L08 分层着色。", [[(view(n) if n != "wire_hand" else view(n).crop((0, 0, 900, 780)), t) for n, t in (("wire_face", "面部正面"), ("wire_face34", "面部 3/4"), ("wire_hand", "手部"), ("wire_dress", "翻领、袖层与褶裙"))], [(view(n), t) for n, t in (("layers_front", "L01 粉 · L02 橙 · L03 黄 · L06 紫"), ("layers_side", "L04 蓝（内层深蓝）· L05 绿"), ("layers_back", "背面"))]], [1050, 1300]), "09_布线与发束分层")
 
 
 def s10():
