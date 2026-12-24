@@ -11,7 +11,15 @@
   L07 crossing   ribbons that cross the mantle in its lower half
 
 Scalp part: head-local millimetres (x her left, y depth, z up from the chin); below: world metres.
-Sources: H01 (.2929 mm/px), H03 (.4425 mm/px), A01/A03/A04 for length and volume."""
+Sources: H01 (.2929 mm/px), H03 (.4425 mm/px), A01/A03/A04 for length and volume.
+
+Vertex attributes for rigging and simulation: STRAND strand of the object, RING cross section, CLUMP bundle that moves together (stable numbers):
+   0 stays with the head (cap, fringe, side fringe, arc, short hairs)
+  11 12 13 front locks, her left: inner, middle, outer      21 22 23 her right          front_L1..3, front_R1..3
+  14 / 24  sweeping strands beside the sleeves               sweep_L, sweep_R
+  30       centre of the back                                back_C
+  31 .. 35 back, her left: centre -> side; 34 rear and 35 front part of the big side waves          41 .. 45 her right          back_L1..5, back_R1..5
+data/hair_bundles.json holds the centre line of every bundle, 13 points from the head to the tips, in final world coordinates."""
 import json
 import numpy as np
 from scipy.interpolate import CubicSpline, PchipInterpolator, RegularGridInterpolator
@@ -128,13 +136,13 @@ SEC = {"wide": (np.array([-1, -.76, -.42, 0, .42, .76, 1, .45, -.45]), np.array(
 
 
 class Hair:
-    def __init__(self): self.V, self.F, self.U, self.N, self.A, self.C, self.H, self.R, self.S, self.O, self.guides = ([] for _ in range(11)); self.n = self.r = self.s = 0
+    def __init__(self): self.V, self.F, self.U, self.N, self.A, self.C, self.H, self.R, self.S, self.O, self.guides = ([] for _ in range(11)); self.n = self.r = self.s = self.tag = 0; self.K, self.ix = [], []          # tag: CLUMP of the strands that follow; ix: (entry of V, rings, points per ring) of every strand
 
     def rings(self, X, NV, U, A, C, HL, W):
         """X, NV, U, C: (n, m, k) ring arrays; A, HL: (n, m); W (n,) ring width, thins the contour line at the tips."""
         n, m = X.shape[:2]; f = np.array([q[::-1] for q in grid_faces(n, m, close_v=True)]) + self.n; self.F += [tuple(q) for q in f.tolist()] + [tuple(range(self.n, self.n + m))]
         for l, v in zip((self.V, self.U, self.N, self.C), (X, U, NV, C)): l.append(v.reshape(n * m, -1))
-        self.A.append(A.ravel()); self.H.append(HL.ravel()); self.R.append(np.repeat(np.arange(n) + self.r, m)); self.S.append(np.full(n * m, self.s)); self.O.append(np.repeat(np.clip(W / .012, .05, 1.0), m)); self.n += n * m; self.r += n; self.s += 1; self.guides.append(X[:, :SEC["thin"][3]].mean(1) if m < 7 else X[:, 3])
+        self.K.append(self.tag); self.ix.append((len(self.V) - 1, n, m)); self.A.append(A.ravel()); self.H.append(HL.ravel()); self.R.append(np.repeat(np.arange(n) + self.r, m)); self.S.append(np.full(n * m, self.s)); self.O.append(np.repeat(np.clip(W / .012, .05, 1.0), m)); self.n += n * m; self.r += n; self.s += 1; self.guides.append(X[:, :SEC["thin"][3]].mean(1) if m < 7 else X[:, 3])
 
     def grid(self, V, F, U, N, A, C):
         k = len(V); self.F += [tuple(i + self.n for i in f) for f in F]
@@ -147,7 +155,8 @@ class Hair:
         import yx_mat
         o = mesh_obj(name, np.vstack(self.V), self.F, uvs=np.vstack(self.U), collection=COL, mats=[mat, ol], normals=np.vstack(self.N)); me = o.data
         set_attr(me, "AO", np.concatenate(self.A)); set_attr(me, "LAO", np.concatenate(self.A)); set_attr(me, "HC", np.vstack(self.C)); set_attr(me, "HL", np.concatenate(self.H))
-        for k, v in (("RING", self.R), ("STRAND", self.S)): a = me.attributes.new(k, "INT", "POINT"); a.data.foreach_set("value", np.concatenate(v).astype(np.int32))
+        S = np.concatenate(self.S).astype(int); K = np.array(self.K + [0]); K = np.where(S >= 0, K[S], 0)
+        for k, v in (("RING", self.R), ("STRAND", self.S), ("CLUMP", [K])): a = me.attributes.new(k, "INT", "POINT"); a.data.foreach_set("value", np.concatenate(v).astype(np.int32))
         g = o.vertex_groups.new(name="OL"); w = np.round(np.concatenate(self.O), 2)
         for v in np.unique(w): g.add([int(i) for i in np.flatnonzero(w == v)], float(v), "REPLACE")
         md = yx_mat.add_outline(o, ol, th, vgroup="OL"); md.thickness_vertex_group = 0.0; return o
@@ -452,13 +461,16 @@ def build_locks(mantle=None):
     def normals(P, s): m = to_mm(P); return smooth_rows(np.where((m[:, 2] > 55)[:, None], env_normal(m), np.array([s * .42, -.90, .06])), 9)
     for s in (-1, 1):
         path = []
-        for (pts, w, tip, ao, tint) in LOCKS:
+        for j_, (pts, w, tip, ao, tint) in enumerate(LOCKS):
+            H.tag = (11 if s > 0 else 21) + (1, 2, 0)[j_]
             c = np.array(pts, float); c[7:, 0] += r.uniform(-4, 4) + 5 * np.sin(np.arange(len(c) - 7) * .9 + r.uniform(0, 6.28)); c[-1, 2] += r.uniform(-14, 14); P = spline(W2(c * np.array([s, 1, 1])), 72); t = np.linspace(0, 1, 72); path.append(P); N = normals(P, s); mm = to_mm(P)
             strand(H, P, N, w * 1e-3 * needle(t, .45, .14, tip, 1.25), sec="wide" if w > 14 else "thin", ao=np.interp(t, [0, .05, .14, 1], [.62, .86, 1, 1]) * ao, tint=tint + r.uniform(0, .015), hl=highlight(mm, r.uniform(-6, 6)), vol=.62, twist=np.radians(20) * np.sin(t * 7 + s) * smoothstep(.4, .75, t))
         for (i, a, d, w, e) in SPLIT:
+            H.tag = (11 if s > 0 else 21) + (1, 2, 0)[i]
             P = path[i]; n = len(P); j0, j1 = int(a * n), int(e * (n - 1)); q = P[j0:j1 + 1]; k = len(q); t = np.linspace(0, 1, k); N = normals(q, s); T_, N_, B_ = frame_path(q, N); d_ = d * r.uniform(.8, 1.25); wob = r.uniform(3, 7) * np.sin(t * r.uniform(4, 8) + r.uniform(0, 6.28)) * smoothstep(.2, .6, t); q = q + np.array([s, 0, 0]) * ((d_ * smoothstep(0, .9, t) + wob) * 1e-3)[:, None] + N_ * (-.0015 + .0040 * smoothstep(0, .25, t))[:, None]
             strand(H, q, N_, w * 1e-3 * needle(t, .15, .25, .42, 1.3), tint=r.uniform(0, .02), root=0, twist=np.radians(24) * np.sin(t * 6 + d) * smoothstep(.3, .7, t))
         for (pts, w) in SWEEP:
+            F.tag = 14 if s > 0 else 24
             c = np.array(pts, float); c[4:] += r.uniform(-7, 7, (len(c) - 4, 3)) * np.array([1, .5, .4]); P = spline(W2(c * np.array([s, 1, 1])), 96); P = P + train_push(P, .010); P = lift_over(P, mantle) if mantle else P; P = soften(P, 4.0); t = np.linspace(0, 1, 96); N = smooth_rows(np.where((P[:, 2] > CHIN_Z + .06)[:, None], env_normal(to_mm(P)), unit(np.c_[P[:, 0], P[:, 1] - .06, 0 * t])), 9)
             strand(F, P, N, w * 1e-3 * needle(t, .25, .20, .50, 1.2), root=.6, hl=highlight(to_mm(P)) * .6, twist=np.radians(34) * np.sin(t * 6 + w) * smoothstep(.25, .6, t))
     return H, F
@@ -491,9 +503,39 @@ def build_cap():
     return H
 
 
+# ------------------------------------------------------------------ bundles
+NAMES = {**{10 * a + i: f"front_{'LR'[a - 1]}{i}" for a in (1, 2) for i in (1, 2, 3)}, 14: "sweep_L", 24: "sweep_R", 30: "back_C", **{30 + 10 * a + i: f"back_{'LR'[a]}{i}" for a in (0, 1) for i in range(1, 6)}}
+final = lambda P: __import__("yx_shape").warp((np.asarray(P, float) - [0, 0, CHIN_Z]) * 1e3, True) * 1e-3 + [0, 0, CHIN_Z]
+
+
+def at_z(P, z):
+    """Point of a falling strand at height z."""
+    o = np.argsort(P[:, 2], kind="stable"); return np.stack([np.interp(z, P[o, 2], P[o, j]) for j in range(3)], -1)
+
+
+def back_clump(P):
+    """Bundle of a strand of the mantle by its place around the back (final coordinates)."""
+    if P[:, 2].min() > 1.40: return 0
+    q = at_z(P, max(1.0, P[:, 2].min() + .05)); a = np.degrees(np.arctan2(q[0], q[1] + .02)); b = abs(a); k = int(np.searchsorted([8, 19.5, 29, 48], b))
+    if k == 4 and at_z(P, max(.85, P[:, 2].min()))[1] < .185: k = 5
+    return 30 if k == 0 else (30 if a > 0 else 40) + k
+
+
+def bundles(HS):
+    """Centre line of every bundle: mean of its strands at equal heights, then 13 even steps."""
+    out = {}
+    for c, name in NAMES.items():
+        G = [final(h.guides[i]) for h in HS for i, k in enumerate(h.K) if k == c]; W = [np.ptp(g[:, 2]) for g in G]; G = [g for g, w in zip(G, W) if w > .55 * max(W)]
+        if not G: continue
+        top = min(1.505, np.median([g[:, 2].max() for g in G]) - .01); low = np.sort([g[:, 2].min() for g in G]); z = np.linspace(top, low[: max(len(low) // 3, 1)].mean(), 60); X = np.array([at_z(g, z) for g in G]); X[:, :, 2] = z; w = np.array([np.clip((z - g[:, 2].min()) / .03 + 1, .02, 1) for g in G]); P = (X * w[..., None]).sum(0) / w.sum(0)[:, None]; P[1:-1] = soften(P, 2.0)[1:-1]
+        d = np.r_[0, np.cumsum(np.linalg.norm(np.diff(P, axis=0), axis=1))]; P = np.stack([np.interp(np.linspace(0, d[-1], 13), d, P[:, j]) for j in range(3)], 1); out[name] = {"id": c, "side": name[-2] if name[-1].isdigit() else name[-1], "layer": {"f": "L03", "s": "L05", "b": "L04"}[name[0]], "strands": len(G), "points": np.round(P, 5).tolist()}
+    return out
+
+
 def build(M):
     global TRAIN, RNG, HEAD
     h = bpy.data.objects["YX_Head"].data; rg = np.empty(len(h.vertices), np.float32); h.attributes["region"].data.foreach_get("value", rg); HEAD = BVHTree.FromPolygons([tuple(v) for v in get_co(h)], [tuple(p.vertices) for p in h.polygons if max(rg[i] for i in p.vertices) < .5]); TRAIN = train_tree(); RNG = np.random.default_rng(20); ol, mat = M["ol_hair"], M["hair"]; O = []
     cap = build_cap(); fr, side = build_fringe(); back, inner, fly = build_long(); locks, sweep = build_locks(back.tree()); arc = build_arc(BVHTree.FromPolygons([tuple(v) for v in np.vstack(fr.V + back.V)], fr.F + [tuple(i + fr.n for i in f) for f in back.F]))
+    for h in (back, inner, fly): h.K = [back_clump(final(g)) for g in h.guides]
     for h, name, th in ((cap, "L08_CrownBase", .00001), (fr, "L01_Fringe", .00036), (side, "L02_SideFringe", .00036), (locks, "L03_FrontLocks", .00036), (back, "L04_BackMantle", .00034), (inner, "L04_BackInner", .00001), (fly, "L05_Flyaway", .00026), (sweep, "L05_Sweep", .00030), (arc, "L06_TopArc", .00036)): O.append(h.make("YX_Hair_" + name, mat, ol, th))
-    if LOD == 1: json.dump({n: [np.round(g[:: max(len(g) // 11, 1)], 4).tolist() for g in h.guides] for h, n in ((side, "L02"), (locks, "L03"), (back, "L04"), (fly, "L05"), (sweep, "L05S"), (arc, "L06"))}, open(ROOT + "/scripts/data/hair_guides.json", "w")); return O
+    if LOD == 1: json.dump(bundles((locks, back, inner, fly, sweep)), open(ROOT + "/scripts/data/hair_bundles.json", "w"), indent=1); json.dump({n: [np.round(g[:: max(len(g) // 11, 1)], 4).tolist() for g in h.guides] for h, n in ((side, "L02"), (locks, "L03"), (back, "L04"), (fly, "L05"), (sweep, "L05S"), (arc, "L06"))}, open(ROOT + "/scripts/data/hair_guides.json", "w")); return O
