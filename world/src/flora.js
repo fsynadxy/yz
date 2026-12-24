@@ -37,11 +37,18 @@ void main(){ float kind = floor(iB.w / 16. + .001), cell = iB.w - kind * 16., g 
 #ifdef CARD
   vShade = mix(.30, 1., shadeAt(iA.xyz + iB.xyz * .35 + vec3(0., .1, 0.)));
 #endif
+#ifdef MIRROR
+  p.y = 2. * MIRROR - p.y; float dp = max(MIRROR - p.y, 0.); p.x += sin(p.y * 5.2 + uTime * 1.5) * min(dp, 5.) * .010 + sin(p.y * 13. - uTime * 2.3) * min(dp, 3.) * .006; vP = p;
+#endif
   gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.); }`;
-export function foliage(U, T, soft = true) {
-  return new THREE.ShaderMaterial({...EDGE, defines: {CARD: 1}, uniforms: {...U, uFlora: {value: T.flora}, uPal: {value: ['#a89cd0', '#e9dff2', '#5f8fa2', '#a0cdb8', '#8b87bd', '#dcd8f0', '#6690a0', '#a0c6b2'].map(c => new THREE.Color(c))}}, side: THREE.DoubleSide, vertexShader: HEAD + LIGHT + CARD_V,
+export function foliage(U, T, mirror = false) {
+  return new THREE.ShaderMaterial({...EDGE, defines: {CARD: 1, ...(mirror && {MIRROR: P.pool.water.toFixed(3)})}, uniforms: {...U, uFlora: {value: T.flora}, uPal: {value: ['#a89cd0', '#e9dff2', '#5f8fa2', '#a0cdb8', '#8b87bd', '#dcd8f0', '#6690a0', '#a0c6b2'].map(c => new THREE.Color(c))}}, side: THREE.DoubleSide, vertexShader: HEAD + LIGHT + CARD_V,
     fragmentShader: HEAD + FOG + LIGHT + /* glsl */`uniform sampler2D uFlora; uniform vec3 uPal[8]; uniform float uLeafGlow; varying vec2 vUv; varying vec3 vN, vP; varying vec4 vT; varying float vCell;
-      void main(){ vec3 q = texture(uFlora, vUv).rgb; float a = q.g; a = clamp((a - .5) / max(fwidth(a), .0001) + .5, 0., 1.); if (a < .04) discard; int i = int(vT.z + .5) * 2; vec3 alb = mix(uPal[i], uPal[i + 1], clamp(q.r * .86 + vT.x * .20 + (q.b - .5) * .16, 0., 1.)), N = normalize(vN + vec3(0., .25, 0.)); float lit, sh = vT.y * mix(.80, 1., q.r); vec3 c = lightUp(alb, vP + N * .15, N, sh, 0., .22, lit); vec3 V = normalize(cameraPosition - vP); float th = pow(max(dot(-V, uSunDir), 0.), 2.) * (1. - lit * .5) * sh; c += alb * uSunCol * th * .55 + alb * uLeafGlow * (.4 + .6 * q.r) * uAmbUp * 1.6; gl_FragColor = vec4(airy(c, vP), a);${OUT}}`});
+      void main(){ vec3 q = texture(uFlora, vUv).rgb; float a = q.g; a = clamp((a - .5) / max(fwidth(a), .0001) + .5, 0., 1.); if (a < .04) discard; int i = int(vT.z + .5) * 2; vec3 alb = mix(uPal[i], uPal[i + 1], clamp(q.r * .86 + vT.x * .20 + (q.b - .5) * .16, 0., 1.)), N = normalize(vN + vec3(0., .25, 0.)); float lit, sh = vT.y * mix(.80, 1., q.r); vec3 c = lightUp(alb, vP + N * .15, N, sh, 0., .22, lit); vec3 V = normalize(cameraPosition - vP); float th = pow(max(dot(-V, uSunDir), 0.), 2.) * (1. - lit * .5) * sh; c += alb * uSunCol * th * .55 + alb * uLeafGlow * (.4 + .6 * q.r) * uAmbUp * 1.6; 
+      #ifdef MIRROR
+        if (vP.y > MIRROR + .01) discard; c = mix(c, uFogB, .16 + .035 * min(MIRROR - vP.y, 9.)) * .92;
+      #endif
+        gl_FragColor = vec4(airy(c, vP), a);${OUT}}`});
 }
 const foliageDepth = T => new THREE.ShaderMaterial({side: THREE.DoubleSide, colorWrite: false, uniforms: {uTime: {value: 0}, uWind: {value: new THREE.Vector4(1, 0, 0, 0)}, uNoise: {value: null}, uFlora: {value: T.flora}}, vertexShader: HEAD + CARD_V, fragmentShader: 'uniform sampler2D uFlora; varying vec2 vUv; void main(){ if (texture(uFlora, vUv).g < .45) discard; gl_FragColor = vec4(1.); }'});
 

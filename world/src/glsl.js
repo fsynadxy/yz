@@ -3,6 +3,12 @@ export const HEAD = /* glsl */`
 uniform float uTime, uGlow, uShadowOn, uEntrance; uniform vec4 uWind, uFog; uniform vec2 uSunXZ;
 uniform vec3 uSunDir, uSunCol, uAmbUp, uAmbDn, uAoCol, uFringe, uRimCol, uFogA, uFogB, uMist, uLamp;
 uniform sampler2D uNoise;
+// the language leaves pow of a negative number and smoothstep with swapped edges undefined, and phones answer differently: both get a definite form here
+float power(float a, float b){ return pow(max(a, 0.), b); }
+float ramp(float a, float b, float x){ float t = clamp((x - a) / (b - a), 0., 1.); return t * t * (3. - 2. * t); }
+float sq(float x){ return x * x; }
+#define pow(a, b) power(a, b)
+#define smoothstep(a, b, x) ramp(a, b, x)
 vec3 toLin(vec3 c){ return c * (c * (c * .305306011 + .682171111) + .012522878); }
 // travelling gusts. The same sum of sines runs in wind.js, so hair, cloth and grass answer to one wind
 float gust(vec2 p){ float a = dot(p, uWind.xy), b = dot(p, vec2(-uWind.y, uWind.x)), t = uWind.w; return .5 + .25 * sin(a * .22 - t + .8 * sin(b * .13 + t * .11)) + .15 * sin(a * .47 - t * 1.7 + b * .21) + .10 * sin(a * .91 - t * 2.9 - b * .33); }

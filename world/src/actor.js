@@ -5,8 +5,8 @@ import * as THREE from 'three';
 export const ACTOR_GLSL = {
   vertex: 'varying vec3 vWP, vWN;',
   fragment: /* glsl */`varying vec3 vWP, vWN; uniform vec3 uTintSun, uTintShade, uTintRim, uTintGround, uTintLamp, uSunDir; uniform vec4 uStand;       // uStand: foot height, body height, light 0..1, lamp 0..1
-    vec3 worldTone(vec3 c, float amount){ float h = clamp((vWP.y - uStand.x) / uStand.y, 0., 1.); vec3 N = normalize(vWN), V = normalize(cameraPosition - vWP); if (!gl_FrontFacing) N = -N; c *= mix(vec3(1.), mix(uTintShade, uTintSun, uStand.z), amount); c *= mix(vec3(1.), uTintGround * 1.25 + .08, amount * .30 * smoothstep(.55, 0., h)); c += c * uTintLamp * uStand.w;
-      float f = 1. - max(dot(N, V), 0.), b = smoothstep(-.35, .75, dot(N, normalize(vec3(-uSunDir.x, .35, -uSunDir.z)))); return c + uTintRim * f * f * f * b * amount * (.35 + c); }`};
+    vec3 worldTone(vec3 c, float amount){ float h = clamp((vWP.y - uStand.x) / uStand.y, 0., 1.); vec3 N = normalize(vWN + 1e-6), V = normalize(cameraPosition - vWP); if (!gl_FrontFacing) N = -N; c *= mix(vec3(1.), mix(uTintShade, uTintSun, uStand.z), amount); c *= mix(vec3(1.), uTintGround * 1.25 + .08, amount * .30 * (1. - smoothstep(0., .55, h))); c += c * uTintLamp * uStand.w;
+      float f = clamp(1. - dot(N, V), 0., 1.), b = smoothstep(-.35, .75, dot(N, normalize(vec3(-uSunDir.x, .35, -uSunDir.z)))); return c + uTintRim * f * f * f * b * amount * (.35 + c); }`};
 
 export class Actor {
   /** root: anything with a world position; its materials are only touched when tone is true */

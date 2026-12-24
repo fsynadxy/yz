@@ -22,7 +22,7 @@ export const MOODS = {
     sky: {at: [-.05, .03, .17, .44, .95], a: ['#ffd2a0', '#ffb48e', '#e58ba4', '#8a66b4', '#3f4092'], b: ['#c58cba', '#b487c4', '#7c71c2', '#4c55ac', '#2a3585']},
     fog: {a: '#e8a6ac', b: '#927ac0', density: .0066, power: 1.32, top: -3.1, depth: 9.5, mist: '#a086c6'}, stars: .40, galaxy: .26, star: ['#fff6ee', 1.05], disc: ['#fff0d8', 1, .019], halo: ['#ffb482', .95], cirrus: ['#ffb9ae', .50],
     cloud: {lit: '#ffccbe', mid: '#b28fc8', shade: '#6f66b4', rim: '#ffe2c8', haze: .46}, sea: {lit: '#eeb6bf', mid: '#9c82c6', shade: '#6963b2'},
-    water: {deep: '#4a4c9c', tint: '#887cc6', spark: ['#ffdcc0', .9]}, leaf: {glow: .08}, glow: .62, motes: ['#ffe4c6', .8], petals: '#f6d6e4', shaft: ['#ffbb90', .045], meteor: .4, windK: .85,
+    water: {deep: '#574f9c', tint: '#9684c8', spark: ['#ffdcc0', .9]}, leaf: {glow: .08}, glow: .62, motes: ['#ffe4c6', .8], petals: '#f6d6e4', shaft: ['#ffbb90', .045], meteor: .4, windK: .85,
     actor: {tint: '#ffeae2', shade: '#bcaedc', rim: ['#ffccb6', .62], ground: '#9c80c2'},
   },
 };
