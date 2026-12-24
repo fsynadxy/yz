@@ -1,0 +1,8 @@
+_work/
+_ref/
+__pycache__/
+*.pyc
+*.blend1
+*.blend2
+node_modules/
+tools/viewer/viewer.glb

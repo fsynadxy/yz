@@ -1,0 +1,17 @@
+{
+  "name": "yinxing-viewer",
+  "private": true,
+  "description": "单文件网页预览的打包脚本：npm i && npm run build",
+  "scripts": {
+    "build": "node pack.mjs && node build.mjs"
+  },
+  "dependencies": {
+    "three": "0.188.0",
+    "esbuild": "0.28.2",
+    "@gltf-transform/core": "4.5.1",
+    "@gltf-transform/extensions": "4.5.1",
+    "@gltf-transform/functions": "4.5.1",
+    "meshoptimizer": "1.3.0",
+    "sharp": "0.35.6"
+  }
+}
