@@ -101,6 +101,7 @@ def physics(rig, M, f, n):
         for s in (.5, 1): t = (i - 1 + s) / FPS; S.advance(B(f(T if i == n and s == 1 else t % T)), 2, (t - .5 / FPS) % T, T=T)
         if i >= 0 and i % 3 == 0:
             for k, L in S.local().items():
+                if k not in rig.pose.bones: continue                             # table of the other detail level
                 q = Matrix((R[k].T @ L @ R[k]).tolist()).to_quaternion(); b = rig.pose.bones[k]; q0 = first.setdefault(k, q.copy()); q = q.slerp(q0, float(smoothstep(n - 15, n, i))) if i > n - 15 and i else q
                 if k in last and last[k].dot(q) < 0: q.negate()
                 last[k] = q.copy(); b.rotation_quaternion = q; b.keyframe_insert("rotation_quaternion", frame=i + 1, group=k)
