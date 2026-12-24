@@ -110,7 +110,11 @@ new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).parse(buf.buffer, '', g => {
     o.frustumCulled = false;
     let q = o; while (q && !/^Yinxing_/.test(q.name)) q = q.parent; const key = (q ? q.name : o.name).replace(/^Yinxing_/, '').replace(/_\d+$/, ''), name = o.material.name.replace('YXR_', ''); o.material = MATCAP[name] ? new THREE.MeshMatcapMaterial({matcap: ball(MATCAP[name]), side: o.material.side, vertexColors: true, color: name === 'GoldBorder' ? '#fbf1e2' : '#ffffff'}) : o.material.clone(); if (o.material.map) o.material.map.anisotropy = 8;
     if (/Lash/.test(name)) { o.material.depthWrite = false; o.renderOrder = 2; }
-    const r = {mesh: o, own: o.material, map: o.material.map, name, part: GROUP[key] || key, c0: o.geometry.attributes.color, c1: o.geometry.attributes.color_1, n0: o.geometry.attributes.normal, line: outline(o, name)}, s = SKIN[name];
+    const under = key === 'Train' && name === 'Lining'; if (under) {               // the outer wall of the train lining lies 3 cm deeper than drawn: a squeezed fold never lets it through the cloth in front
+      const g = o.geometry, n = g.attributes.normal, p = new Float32Array(n.count), v = new THREE.Vector3(); o.updateWorldMatrix(true, false); for (let i = 0; i < n.count; i++) { o.getVertexPosition(i, v); p[i] = v.x * n.getX(i) + v.z * n.getZ(i) > 0 ? .03 : 0; } g.setAttribute('push', new THREE.BufferAttribute(p, 1));
+      o.material.onBeforeCompile = s => { s.vertexShader = 'attribute float push;\n' + s.vertexShader.replace('#include <project_vertex>', '#include <project_vertex>\n{ vec4 q = projectionMatrix * (mvPosition + vec4(normalize(mvPosition.xyz) * push, 0.)); gl_Position.z = q.z / q.w * gl_Position.w; }'); };
+    }
+    const r = {mesh: o, own: o.material, map: o.material.map, name, part: GROUP[key] || key, c0: o.geometry.attributes.color, c1: o.geometry.attributes.color_1, n0: o.geometry.attributes.normal, line: under ? null : outline(o, name)}, s = SKIN[name];
     if (s) { r.open = new THREE.TextureLoader().load(s); r.open.flipY = false; r.open.colorSpace = THREE.SRGBColorSpace; r.open.anisotropy = 8; }
     meshes.push(r);
   }

@@ -16,8 +16,8 @@ PARAM = {"hair_fringe": (900, 700, 3.0, 9.0, .30, 0, 30, 0, 0, .001, ""), "hair_
          "hair_front": (75, 26, 2.0, 3.2, .75, .25, 55, .10, .03, 0, "neck torso skirt arm sleeve hand"), "hair_back": (70, 14, 1.9, 2.6, 1.0, .20, 50, .16, .05, 0, "neck torso skirt arm sleeve train hand"),
          "hair_sweep": (85, 20, 1.9, 2.8, .9, .20, 50, .08, .02, 0, "neck torso skirt arm sleeve hand"), "hair_ahoge": (1500, 1100, 3.0, 24.0, .8, 0, 35, 0, 0, .001, ""),
          "acc_ribbon": (60, 26, 3.0, 3.0, 1.0, .2, 60, 0, 0, .003, "neck torso arm"), "acc_bead": (8, 4, .8, .8, .3, 0, 80, 0, 0, .002, ""), "choker": (10, 10, 1.2, 3.0, .1, .3, 85, 0, 0, .003, "torso"),
-         "skirt_pendant": (6, 4, .7, .8, .15, .2, 80, 0, 0, .006, "leg"), "skirt": (260, 150, 3.2, 7.0, .35, .15, 45, .55, .25, .006, "leg hand"), "train": (170, 85, 2.8, 5.5, .8, .10, 32, .50, .30, .008, "leg skirt hand"),
-         "streamer": (60, 24, 2.6, 2.4, 1.0, .2, 50, 0, 0, .004, "leg skirt"), "bow": (150, 70, 2.8, 3.6, .5, .2, 50, 0, 0, .005, "skirt torso"), "sleeve": (34, 18, 2.8, 4.2, .5, .20, 58, .45, .25, .006, "torso skirt leg fore hand")}
+         "skirt_pendant": (6, 4, .7, .8, .15, .2, 80, 0, 0, .006, "leg"), "skirt": (260, 150, 3.2, 7.0, .35, .15, 45, .55, .25, .006, "leg hand"), "train": (230, 120, 3.0, 6.5, .7, .10, 28, .55, .42, .008, "leg skirt hand"),
+         "streamer": (120, 60, 3.0, 5.0, .8, .2, 50, 0, 0, .004, "leg skirt"), "bow": (150, 70, 2.8, 3.6, .5, .2, 50, 0, 0, .005, "skirt torso"), "sleeve": (12, 7, 3.0, 5.0, .5, .20, 100, .06, 0, .006, "torso skirt leg fore hand")}
 
 
 def param(k): return next(PARAM[q] for q in sorted(PARAM, key=len, reverse=True) if k.startswith(q))
@@ -76,6 +76,7 @@ class Physics:
         self.f = np.array(D["support"]) if "support" in D else self.guess(); self.body = [k for k in J if k not in ix]; self.phase = self.h0[:, 0] * 4 + self.h0[:, 1] * 3
         self.contact = True
         q = np.array(D.get("side", [[-1, -1]] * n)); self.tw = np.flatnonzero(q[:, 0] >= 0); self.ta, self.tb = q[self.tw].T if len(self.tw) else (self.tw, self.tw); self.ts0 = self.t0[self.tb] - self.t0[self.ta]
+        self.hair = np.array([n.startswith(("hair_", "acc_")) for n in self.names])          # only hair and its ornaments get pushed out from behind a surface
         # colliders: end points are bound to bones like vertices
         P = D["pts"]; self.pr = np.array([p[3] for p in P]).reshape(-1); self.p0 = np.array([p[:3] for p in P], float).reshape(-1, 3); self.pb = [[(b, w / sum(p[4][1::2])) for b, w in zip(p[4][::2], p[4][1::2])] for p in P]; self.ca, self.cb = (np.array([c[j] for c in D["caps"]], int) for j in (0, 1)); self.ck = [c[2] for c in D["caps"]]; m = len(self.ck); self.cn0 = np.array([c[3:6] if len(c) > 3 else (0, 0, 0) for c in D["caps"]], float).reshape(-1, 3); self.sheet = np.abs(self.cn0).sum(1) > 0; at = self.body + self.names; at = {k: i for i, k in enumerate(at)}; self.wi = np.array([([at[b] for b, _ in q] + [0] * 4)[:4] for q in self.pb], int).reshape(-1, 4); self.ww = np.array([([w for _, w in q] + [0.0] * 4)[:4] for q in self.pb]).reshape(-1, 4)
         self.ok = np.array([[k in q for k in self.ck] for q in self.kinds], bool).reshape(n, m)
@@ -165,7 +166,7 @@ class Physics:
             for l_, L in enumerate(self.levels):                                 # contact: the deepest collider of every link, then the floor
                 r = root[L]; q = par[L]
                 if len(self.ck) and self.contact and len(self.pairs[l_][0]):
-                    i, j = self.pairs[l_]; ri = root[i]; H = np.where(ri[:, None], aH[i], x[par[i]]); a, u, d, P, C = self.near(H, x[i], Pn[self.ca[j]], Pn[self.cb[j]]); dep = self.pr[self.ca[j]] * (1 - u) + self.pr[self.cb[j]] * u + self.rad[i] - self.sub[i, j] - d; sh = self.sheet[j]; cn = self.cN[j]; sid = ((P - C) * cn).sum(1); inn = sh & (sid < 0); lat = np.sqrt(np.maximum(d * d - sid * sid, 0)); dep = np.where(inn, -1.0, dep)
+                    i, j = self.pairs[l_]; ri = root[i]; H = np.where(ri[:, None], aH[i], x[par[i]]); a, u, d, P, C = self.near(H, x[i], Pn[self.ca[j]], Pn[self.cb[j]]); dep = self.pr[self.ca[j]] * (1 - u) + self.pr[self.cb[j]] * u + self.rad[i] - self.sub[i, j] - d; sh = self.sheet[j] & self.hair[i]; cn = self.cN[j]; sid = ((P - C) * cn).sum(1); inn = sh & (sid < 0); lat = np.sqrt(np.maximum(d * d - sid * sid, 0)); dep = np.where(inn, -1.0, dep)
                     if sh.any():                                                 # behind the nearest surface piece: inside of the figure
                         q = np.flatnonzero(sh); q = q[np.argsort(d[q], kind="stable")]; q = q[np.unique(i[q], return_index=True)[1]]; q = q[inn[q] & (d[q] < .07) & (lat[q] < self.pr[self.ca[j[q]]] + .02)]; dep[q] = 9 + d[q]
                     k = np.argsort(-dep, kind="stable"); k = k[np.unique(i[k], return_index=True)[1]]; k = k[(dep[k] > 0) & (~ri[k] | (a[k] > .12))]

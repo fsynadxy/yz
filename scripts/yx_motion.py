@@ -115,7 +115,7 @@ def run(only=None, bake=True):
     ks = sorted({k for _, f, T in CLIPS for i in range(int(T * 2) + 1) for k in f(i / 2) if k[0] != "@"})          # every clip keys the same bones: nothing of the previous clip is left over
     for name, f, T in CLIPS:
         if only and name not in only: continue
-        A = bpy.data.actions.new(name); A.use_fake_user = True; ad.action = A; n = int(round(T * FPS)); step = 3; last = {}
+        A = bpy.data.actions.new(name); A.use_fake_user = True; ad.action = A; n = int(round(T * FPS)); step = 2; last = {}
         for i in range(0, n + 1, step):
             v = f(i / FPS)
             for k in ks:
@@ -124,6 +124,7 @@ def run(only=None, bake=True):
                 last[k] = q.copy(); b.rotation_quaternion = q; b.keyframe_insert("rotation_quaternion", frame=i + 1, group=k)
             b = rig.pose.bones["hips"]; b.location = M["hips"].inverted() @ Vector(v.get("@hips", (0, 0, 0))); b.keyframe_insert("location", frame=i + 1, group="hips")
         if bake: physics(rig, M, f, n)
+        for fc in [fc for l in A.layers for st in l.strips for bag in st.channelbags for fc in bag.fcurves]: fc.keyframe_points.foreach_set("interpolation", np.ones(len(fc.keyframe_points), np.int32)); fc.update()          # straight lines between dense keys: engines then blend rotations on the sphere, also across half a turn
         A.use_cyclic = True; A.use_frame_range = True; A.frame_start, A.frame_end = 1, n + 1
     ad.action = None
     for b in rig.pose.bones: b.rotation_quaternion = (1, 0, 0, 0); b.location = (0, 0, 0)
