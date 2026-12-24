@@ -49,7 +49,7 @@
 
 **头发与布料** 用弹簧模拟，静止时严格等于建模的造型，低头时会自然垂下。躯干、手臂、腿和外摆后侧有碰撞体。参数在 `scripts/data/springs.json`，Blender 与网页用同一份。
 
-**表情** 是 14 个形态键，命名与 VRM 一致，强度 0 – 1，可以叠加：
+**表情** 是 14 个形态键，强度 0 – 1，可以叠加。命名按 VRM 1.0，只有 `joy` 是另加的：
 `happy` 微笑、`joy` 开心、`relaxed` 放松、`sad` 难过、`angry` 生气、`surprised` 惊讶、`blink` / `blinkLeft` / `blinkRight` 眨眼、`aa` `ih` `ou` `ee` `oh` 口型。
 睫毛、眉毛、牙齿和舌头都跟着动。
 
