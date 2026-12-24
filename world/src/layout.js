@@ -9,6 +9,8 @@ const hash = (x, y) => { let h = Math.imul(x, 374761393) + Math.imul(y, 66826526
 export function noise(x, y) { const i = Math.floor(x), j = Math.floor(y); let u = x - i, v = y - j; u = u * u * (3 - 2 * u); v = v * v * (3 - 2 * v); return mix(mix(hash(i, j), hash(i + 1, j), u), mix(hash(i, j + 1), hash(i + 1, j + 1), u), v) * 2 - 1; }
 export const fbm = (x, y, n = 3) => { let s = 0, a = 1, t = 0; for (let i = 0; i < n; i++) { s += a * noise(x, y); t += a; a *= .5; x = x * 2.03 + 17.1; y = y * 2.03 - 9.7; } return s / t; };
 
+/** the part of the ground which maps, navigation and the lawn cover */
+export const BOX = {x: -33, z: -34, w: 66, d: 90};
 export const G = -.42;                                                             // the garden lies three steps below the star dial
 export const PLAN = {
   dial: {r: 6, rim: 6.34, n: 3, run: .42, rise: .14},                              // 星盘与三级台阶
@@ -64,7 +66,7 @@ const slopeS = z => smooth(15.2, 20.2, z);
 export function soil(x, z) {
   const r = Math.hypot(x, z), e = inside(x, z), free = smooth(.2, 3.2, paved(x, z)); let h = G - 1.40 * slopeS(z + free * 1.6 * noise(x * .16, z * .16)) - .72 * smooth(-14.8, -18.4, z + free * 1.2 * noise(x * .2 + 7, z * .2));
   h += free * (.20 * fbm(x * .11 + 3, z * .11, 3) + .10); h += .62 * Math.exp(-(((x - P.tree.x) ** 2 + (z - P.tree.z) ** 2) / 11)) * free; h += free * .55 * smooth(24, 34, z) * smooth(7, 13, Math.abs(x));
-  return h - (1 - smooth(-.5, 3.4, e)) ** 2 * 1.15 * (paved(x, z) < 0 ? 0 : 1) - (r < 13.2 ? .06 : 0);
+  return h - (1 - smooth(-.5, 3.4, e)) ** 2 * 1.15 * smooth(0, 1.5, paved(x, z)) - (r < 13.2 ? .06 : 0);
 }
 /** height of the surface that feet stand on. smoothSteps: stairs as ramps (for moving the body), otherwise the exact tread (for placing feet) */
 export function height(x, z, smoothSteps = false) {

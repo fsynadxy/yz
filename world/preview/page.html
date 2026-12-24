@@ -1,0 +1,13 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover"><title>星垂之庭</title>
+<meta name="claude:search" content="星垂之庭：可以走进去看的三维场景（3D scene, walkable map）。云海之上的一座观星庭院，有星盘、空心星环、水庭、残廊、花亭、星树和云海露台。拖动转视角，点地面或用摇杆让占位角色走动，切换星夜、晨光、暮色三种光照，跳到七个推荐站位。画面是日系动画背景风格，浅紫、银白、金色四角星。">
+<meta name="theme-color" content="#2b2f6c"><style>{{CSS}}</style></head>
+<body data-mood="night"><div id="stage"></div><div id="veil"></div>
+<header><h1>星垂之庭</h1><p><span class="t">拖动转视角，点地面走过去</span><span class="k">拖动转视角，WASD 或点地面走动</span></p></header>
+<div id="tools"><button id="mapbtn" aria-expanded="false" aria-controls="map">平面图</button><button id="set" aria-expanded="false" aria-controls="sheet">设置</button></div>
+<section id="map" class="card" hidden aria-label="平面图"><canvas width="264" height="360"></canvas><p>点一处，她会走过去</p></section>
+<section id="sheet" class="card" hidden aria-label="设置"><h2>画质</h2><div class="seg"><button data-q="auto">自动</button><button data-q="high">高</button><button data-q="medium">中</button><button data-q="low">低</button></div><h2>占位角色</h2><div class="seg"><button data-act="挥手">挥手</button><button data-act="行礼">行礼</button></div><div class="seg"><button id="who">显示角色</button><button id="info">显示帧数</button></div></section>
+<output id="meter" hidden></output><div id="pad" aria-hidden="true"><i></i></div>
+<nav aria-label="地点与光照"><div id="spots"></div><div id="light"><div class="seg" role="group" aria-label="光照"><button data-mood="night">星夜</button><button data-mood="dawn">晨光</button><button data-mood="dusk">暮色</button></div><button id="enter">登场</button></div></nav>
+<div id="load"><svg viewBox="-50 -50 100 100" aria-hidden="true"><path d="M0-46Q3-10 10-10Q10-3 34 0Q10 3 10 10Q3 10 0 46Q-3 10-10 10Q-10 3-34 0Q-10-3-10-10Q-3-10 0-46Z"/></svg><p>正在载入…</p><div><b></b></div></div>
+<script type="application/json" id="assets">{{ASSETS}}</script><script type="application/json" id="springs">{{SPRINGS}}</script><script type="application/json" id="balls">{{BALLS}}</script><script type="application/octet-stream" id="model">{{MODEL}}</script><script>{{JS}}</script></body></html>

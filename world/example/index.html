@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>星垂之庭 · 最小接入示例</title><style>html,body{margin:0;height:100%;overflow:hidden}canvas{display:block}</style>
+<!-- 不打包也能用：在 world/ 里 npm i，然后用任意静态服务器打开 world/example/ -->
+<script type="importmap">{"imports": {"three": "../node_modules/three/build/three.module.js", "three/addons/": "../node_modules/three/examples/jsm/"}}</script></head><body><script type="module">
+import * as THREE from 'three';
+import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
+import {createWorld} from '../src/index.js';
+
+const renderer = new THREE.WebGLRenderer({antialias: true}); renderer.setPixelRatio(Math.min(devicePixelRatio, 2)); renderer.setSize(innerWidth, innerHeight); document.body.append(renderer.domElement);
+const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(34, innerWidth / innerHeight, .1, 400);
+
+// 1. 建地图
+const world = await createWorld({renderer, quality: 'high', mood: 'dusk', assets: '../assets/'}); scene.add(world.group);
+
+// 2. 放角色。这里用一根柱子代替；换成角色时传入她的根节点，根节点的原点在脚底
+const her = new THREE.Mesh(new THREE.CapsuleGeometry(.22, 1.26, 6, 20).translate(0, .85, 0), new THREE.MeshBasicMaterial({color: '#f3ecf6'})); her.position.copy(world.spawn.position); her.rotation.y = world.spawn.yaw; scene.add(her);
+const actor = world.addActor(her);                                                 // 影子、让开的草、环境色调、轮廓光
+
+// 3. 镜头：上下限取自地图，再交给地图夹一下，不入地、不进墙
+const spot = world.spots[0], orbit = new OrbitControls(camera, renderer.domElement); camera.position.copy(spot.camera.position); orbit.target.copy(spot.camera.target); Object.assign(orbit, {enableDamping: true, enablePan: false, minDistance: world.view.minDistance, maxDistance: world.view.maxDistance, minPolarAngle: world.view.minPolar, maxPolarAngle: world.view.maxPolar});
+
+// 4. 每帧
+const keys = new Set(); addEventListener('keydown', e => keys.add(e.code)); addEventListener('keyup', e => keys.delete(e.code)); let last = performance.now();
+renderer.setAnimationLoop(now => {
+  const dt = Math.max(0, Math.min((now - last) / 1000, .1)); last = now; const f = (keys.has('KeyW') ? 1 : 0) - (keys.has('KeyS') ? 1 : 0), s = (keys.has('KeyD') ? 1 : 0) - (keys.has('KeyA') ? 1 : 0);
+  if (f || s) { const a = orbit.getAzimuthalAngle(), dx = (-Math.sin(a) * f + Math.cos(a) * s) * 1.4 * dt, dz = (-Math.cos(a) * f - Math.sin(a) * s) * 1.4 * dt, p = her.position, [x, z] = world.nav.slide(p.x, p.z, p.x + dx, p.z + dz, .35); orbit.target.x += x - p.x; orbit.target.z += z - p.z; camera.position.x += x - p.x; camera.position.z += z - p.z; p.set(x, world.heightAt(x, z, true), z); }
+  orbit.update(); const free = camera.position.clone(); world.view.clamp(camera.position, orbit.target); camera.updateMatrixWorld();
+  world.update(dt, camera); renderer.render(scene, camera); camera.position.copy(free);
+});
+addEventListener('resize', () => { camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight); }); window.demo = {world, her, camera, renderer, scene}; document.title = 'ready';
+</script></body></html>

@@ -4,7 +4,7 @@ import {Kit, arc} from './geo.js';
 import {PLAN as P, G, D, random, clamp, soil, polar, noise} from './layout.js';
 
 // stone keeps to the middle values, so that a white dress stays the lightest thing in the picture
-export const C = {pale: '#c9c3da', stone: '#b7b1cd', warm: '#cfc4d2', deep: '#8f89ae', slate: '#746d9b', gold: '#d9bd84', silver: '#c9cbe4', lamp: '#ffdfb8', gem: '#8fa2f2', pearl: '#ebe6f4'};
+export const C = {pale: '#c9c3da', stone: '#b7b1cd', warm: '#cfc4d2', deep: '#8f89ae', slate: '#746d9b', gold: '#d9bd84', silver: '#c9cbe4', lamp: '#ffdcc0', gem: '#8fa2f2', pearl: '#ebe6f4'};
 const TAU = Math.PI * 2, base = (y0, h = .7, lo = .62) => p => clamp(lo + (1 - lo) * (p.y - y0) / h);
 
 // ---------------------------------------------------------------- star dial, steps, pools, bridges
@@ -53,9 +53,9 @@ export function pendants(k) {
 }
 
 // ---------------------------------------------------------------- stairs, terrace, promenade
-const flight = (k, s, w, dir) => { const b = .028; for (let i = 0; i < s.n; i++) { const y = G - (i + 1) * s.rise, z0 = s.z0 + dir * i * s.run, z1 = z0 + dir * s.run, q = (a, c) => { const Q = [[-w, a[1], a[0]], [w, a[1], a[0]], [w, c[1], c[0]], [-w, c[1], c[0]]]; return dir > 0 ? Q.reverse() : Q; }, top = y + s.rise; k.shade = null; k.poly(q([z0 - dir * b, top], [z0, top - b]), 1); k.poly(q([z0, top - b], [z0, y]), 0, dir > 0 ? [.72, .72, 1, 1] : [1, 1, .72, .72], i * .37); k.poly(q([z0, y], [z1 - (i === s.n - 1 ? 0 : dir * b), y]), 0, dir > 0 ? [1, 1, .8, .8] : [.8, .8, 1, 1], i * .61); } };
+const flight = (k, s, w, dir) => { const b = .028, X = [-w, -w + .5, w - .5, w]; for (let i = 0; i < s.n; i++) { const y = G - (i + 1) * s.rise, z0 = s.z0 + dir * i * s.run, z1 = z0 + dir * s.run, top = y + s.rise, q = (a, c, e, ao, u) => { for (let j = 0; j < 3; j++) { const Q = [[X[j], a[1], a[0]], [X[j + 1], a[1], a[0]], [X[j + 1], c[1], c[0]], [X[j], c[1], c[0]]], A = ao; if (dir > 0) k.poly(Q.reverse(), e, [A[1], A[1], A[0], A[0]], u); else k.poly(Q, e, [A[0], A[0], A[1], A[1]], u); } }; k.shade = null; q([z0 - dir * b, top], [z0, top - b], 1, [1, 1], 0); q([z0, top - b], [z0, y], 0, [1, .72], i * .37); q([z0, y], [z1 - (i === s.n - 1 ? 0 : dir * b), y], 0, [.8, 1], i * .61); } };
 export function north(k) {
-  const s = P.north, t = P.terrace; k.use(C.stone, 'paving'); k.shade = null; k.poly([[-5.6, G, -13], [5.6, G, -13], [5.6, G, s.z0 + .028], [-5.6, G, s.z0 + .028]].reverse()); k.use(C.pale, 'plain'); flight(k, s, s.half, -1);
+  const s = P.north, t = P.terrace; k.use(C.stone, 'paving'); k.shade = null; k.poly([[-5.6, G, -13], [5.6, G, -13], [5.6, G, s.z0 + .028], [-5.6, G, s.z0 + .028]]); k.use(C.pale, 'plain'); flight(k, s, s.half, -1);
   for (const q of [-1, 1]) k.at(q * (s.half + .30), t.y - .5, (s.z0 + s.z1) / 2 - .1, 0, () => { k.shade = base(t.y, .9); k.use(C.pale, 'plain'); k.box(.60, .5 + (G - t.y) + .30, 2.7, .04, q); k.shade = null; }), k.at(q * (s.half + .30), G + .28, s.z1 - .75, 0, () => { k.use(C.silver, 'plain', 'silver', .4); k.needle(1.15, .062); });
   // terrace: a half-moon of cobble in a stone rim, star in its middle
   const a0 = 28 * D, a1 = 332 * D; k.at(0, 0, t.z, 0, () => {

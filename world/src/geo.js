@@ -1,6 +1,6 @@
 // 建模工具：把所有静态构件堆进一份顶点数据。每个顶点带 法线、贴图坐标（米）、颜色 + 遮蔽、材质编号 + 类别 + 灯光 + 棱边。
 import * as THREE from 'three';
-import {clamp, random} from './layout.js';
+import {clamp, random, fbm} from './layout.js';
 
 export const TILE = {plain: 0, wall: 1, paving: 2, rock: 3, ground: 4, bark: 5, cobble: 6, mosaic: 7}, METRES = [2.2, 2.4, 4, 6.5, 4.6, 1.7, 3, 2.4];   // one repeat of each painted tile
 export const KIND = {stone: 0, gold: 1, silver: 2, crystal: 3, light: 4, leaf: 5};
@@ -93,7 +93,7 @@ export class Kit {
   }
   /** broken stone */
   rock(r, seed, squash = .7, detail = 1) {
-    const g = new THREE.IcosahedronGeometry(1, detail), p = g.attributes.position, f = random(seed), dir = Array.from({length: 7}, () => V(f() * 2 - 1, (f() * 2 - 1) * .7, f() * 2 - 1).normalize()), cut = dir.map(() => f.range(.62, .96)), q = []; for (let i = 0; i < p.count; i++) { _a.fromBufferAttribute(p, i); let s = 1; dir.forEach((d, k) => { const t = _a.dot(d); if (t > cut[k]) s = Math.min(s, cut[k] / t); }); q.push([_a.x * s * r, Math.max(_a.y * s * squash, -.35) * r, _a.z * s * r]); }
+    const g = new THREE.IcosahedronGeometry(1, detail), p = g.attributes.position, f = random(seed), dir = Array.from({length: 7}, () => V(f() * 2 - 1, (f() * 2 - 1) * .7, f() * 2 - 1).normalize()), cut = dir.map(() => f.range(.62, .96)), q = []; for (let i = 0; i < p.count; i++) { _a.fromBufferAttribute(p, i); let s = 1; dir.forEach((d, k) => { const t = _a.dot(d); if (t > cut[k]) s = Math.min(s, cut[k] / t); }); const n = 1 + .07 * fbm(_a.x * 2.7 + seed, _a.y * 2.7 + _a.z * 2.1, 2); q.push([_a.x * s * n * r, Math.max(_a.y * s * n * squash, -.35) * r, _a.z * s * n * r]); }
     for (let i = 0; i < q.length; i += 3) { const lo = Math.min(q[i][1], q[i + 1][1], q[i + 2][1]); if (lo <= -.349 * r && Math.max(q[i][1], q[i + 1][1], q[i + 2][1]) <= -.349 * r) continue; this.poly([q[i], q[i + 1], q[i + 2]], 0, [q[i], q[i + 1], q[i + 2]].map(k => clamp(.45 + k[1] / r * .8 + .3))); } g.dispose(); return this;
   }
   get triangles() { return this.I.length / 3; }

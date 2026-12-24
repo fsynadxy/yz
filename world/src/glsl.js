@@ -21,6 +21,9 @@ vec3 airy(vec3 c, vec3 P){ vec3 d = P - cameraPosition; float l = length(d), f =
 
 export const LIGHT = /* glsl */`
 uniform highp sampler2DShadow uShadow; uniform mat4 uShadowM; uniform vec4 uActor[2], uShape[2];
+#ifdef CARD
+varying float vShade;
+#endif
 float castShadow(vec3 P, vec3 N){
   vec3 s = (uShadowM * vec4(P + N * .07, 1.)).xyz; if (s.x < .002 || s.y < .002 || s.x > .998 || s.y > .998 || s.z > .999) return 1.;
   float n = texture(uNoise, P.xz * .31 + P.y * .23).b - .5; vec2 r = vec2(.00052, .00036); s.xy += n * r * 3.4; s.z -= .0006;          // dry brush at the edge of every shadow
@@ -31,6 +34,8 @@ float castShadow(vec3 P, vec3 N){
   #endif
   return mix(1., q, uShadowOn);
 }
+// stalks give way where a character walks
+vec2 part(vec2 q){ vec2 o = vec2(0.); for (int i = 0; i < 2; i++) { vec2 d = q - uActor[i].xz; float l = length(d); o += d / max(l, .05) * smoothstep(.85, .15, l) * step(.01, uActor[i].w); } return o; }
 // characters are drawn without lights: a soft cone stands in for them. x: light left in their shadow, y: light left where they touch the ground
 vec2 actors(vec3 P){
   vec2 o = vec2(1.);
@@ -40,14 +45,15 @@ vec2 actors(vec3 P){
     o.x *= 1. - k * smoothstep(r * 1.22 + t * .05, r * .70, d) * smoothstep(-.4, -.02, w.y + .38); float c = dot(w.xz, w.xz) / (uShape[i].x * uShape[i].x); o.y *= 1. - k * uShape[i].w * exp(-c * 1.5) * exp(-max(-w.y, 0.) * 5.);
   } return o;
 }
+// four taps wide apart: the soft shade over a whole tuft or cluster, for vertex shaders
+float shadeAt(vec3 P){ vec3 s = (uShadowM * vec4(P, 1.)).xyz; if (s.x < .004 || s.y < .004 || s.x > .996 || s.y > .996 || s.z > .999) return 1.; s.z -= .001; vec2 r = vec2(.0050, .0034); return mix(1., .25 * (textureLod(uShadow, s + vec3(r.x, r.y * .4, 0.), 0.) + textureLod(uShadow, s + vec3(-r.x, -r.y * .4, 0.), 0.) + textureLod(uShadow, s + vec3(-r.x * .4, r.y, 0.), 0.) + textureLod(uShadow, s + vec3(r.x * .4, -r.y, 0.), 0.)), uShadowOn); }
 vec3 lightUp(vec3 alb, vec3 P, vec3 N, float ao, float lamp, float wrap, out float lit){
-  vec2 a = actors(P); float n = texture(uNoise, P.xz * .19 + P.y * .15).r - .5, nl = dot(N, uSunDir) + n * .24; lit = smoothstep(.02 - wrap, .46 - wrap * .3, nl) * a.x; 
-  #ifdef LEAF
-  if (lit > .001) lit *= mix(LEAF, 1., castShadow(P, N));
+  vec2 a = actors(P); float n = texture(uNoise, P.xz * .19 + P.y * .15).r - .5, nl = dot(N, uSunDir) + n * .24; lit = smoothstep(.02 - wrap, .46 - wrap * .3, nl) * a.x;
+  #ifdef CARD
+  lit *= vShade;
   #else
   if (lit > .001) lit *= castShadow(P, N);
   #endif
- 
   vec3 amb = mix(uAmbDn, uAmbUp, N.y * .5 + .5) * mix(uAoCol, vec3(1.), ao) * mix(uAoCol, vec3(1.), a.y); return alb * (amb + uSunCol * lit + uFringe * (lit * (1. - lit) * 4.) + uLamp * (lamp * uGlow));
 }
 `;

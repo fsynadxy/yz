@@ -1,6 +1,6 @@
 // 走路、碰撞、寻路、镜头边界。可行走区域先算成一张距离图（每格 0.25 米，存到最近障碍的距离），之后查询都是查表，手机上也很便宜。
-import {PLAN as P, G, D, inside, pool, height, soil, polar, clamp, random, edge, paved, smooth} from './layout.js';
-import {BOX, GEMS} from './terrain.js';
+import {BOX, PLAN as P, G, D, inside, pool, height, soil, polar, clamp, random, edge, paved, smooth} from './layout.js';
+import {GEMS} from './terrain.js';
 import {LAMPS} from './architecture.js';
 import {CYPRESS} from './flora.js';
 
@@ -21,28 +21,32 @@ export const gap = (c, x, z) => { if (c.type === 'cylinder') return Math.hypot(x
 export class Nav {
   constructor(cell = .25) {
     const C = this.colliders = colliders(), nx = this.nx = Math.round(BOX.w / cell), nz = this.nz = Math.round(BOX.d / cell), f = this.field = new Float32Array(nx * nz); this.cell = cell; this.origin = {x: BOX.x, z: BOX.z};
-    for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) { const x = BOX.x + (i + .5) * cell, z = BOX.z + (j + .5) * cell, e = inside(x, z) - .85; f[j * nx + i] = e < -1.5 ? -1.5 : Math.min(e, Math.abs(z) < 13 && Math.abs(x) < 13 ? pool(x, z) - .18 : 9, 4); }
+    for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) { const x = BOX.x + (i + .5) * cell, z = BOX.z + (j + .5) * cell, t = Math.hypot(x, z - P.terrace.z), e = Math.min(inside(x, z) - .85, z < -20.5 && t > P.terrace.r - .1 ? t - P.terrace.r - 2.6 : 9); f[j * nx + i] = e < -1.5 ? -1.5 : Math.min(e, Math.abs(z) < 13 && Math.abs(x) < 13 ? pool(x, z) - .18 : 9, 4); }
     for (const c of C) { if (c.y0 > height(c.x, c.z) + 1.9) continue; const m = (c.r || Math.hypot(c.hx, c.hz)) + 1.6, i0 = Math.max(0, Math.floor((c.x - m - BOX.x) / cell)), i1 = Math.min(nx - 1, Math.ceil((c.x + m - BOX.x) / cell)), j0 = Math.max(0, Math.floor((c.z - m - BOX.z) / cell)), j1 = Math.min(nz - 1, Math.ceil((c.z + m - BOX.z) / cell)); for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) { const d = gap(c, BOX.x + (i + .5) * cell, BOX.z + (j + .5) * cell), o = j * nx + i; if (d < f[o]) f[o] = d; } }
   }
   /** metres of free ground around a point, negative where nobody can stand */
   free(x, z) { const u = clamp((x - BOX.x) / this.cell - .5, 0, this.nx - 1.001), v = clamp((z - BOX.z) / this.cell - .5, 0, this.nz - 1.001), i = u | 0, j = v | 0, a = u - i, b = v - j, f = this.field, o = j * this.nx + i; return (f[o] * (1 - a) + f[o + 1] * a) * (1 - b) + (f[o + this.nx] * (1 - a) + f[o + this.nx + 1] * a) * b; }
   walkable(x, z, r = .35) { return this.free(x, z) >= r; }
   /** pushes a point out of walls, water and off the rim: returns [x, z] */
-  resolve(x, z, r = .35) { for (let n = 0; n < 8; n++) { const d = this.free(x, z); if (d >= r - .002) break; const e = .12, gx = this.free(x + e, z) - this.free(x - e, z), gz = this.free(x, z + e) - this.free(x, z - e), l = Math.hypot(gx, gz); if (l < 1e-5) { const k = Math.hypot(x, z) || 1; x -= x / k * .2; z -= z / k * .2; continue; } const s = Math.min(r - d, .6); x += gx / l * s; z += gz / l * s; } return [x, z]; }
+  resolve(x, z, r = .35) { for (let n = 0; n < 8; n++) { const d = this.free(x, z); if (d >= r - .002) break; const e = .12, gx = this.free(x + e, z) - this.free(x - e, z), gz = this.free(x, z + e) - this.free(x, z - e), l = Math.hypot(gx, gz); if (l < 1e-5) { const k = Math.hypot(x, z) || 1; x -= x / k * .2; z -= z / k * .2; continue; } const s = Math.min(r - d, .6); x += gx / l * s; z += gz / l * s; }
+    if (this.free(x, z) < r - .03) for (let q = .25; q < 9; q += .25) for (let i = 0; i < 16; i++) { const a = i * Math.PI / 8, u = x + Math.sin(a) * q, v = z + Math.cos(a) * q; if (this.free(u, v) >= r) return [u, v]; } return [x, z]; }          // wedged between two things: the nearest free place
   /** moves from a to b in small steps and slides along obstacles, so fast motion cannot jump through a wall */
   slide(ax, az, bx, bz, r = .35) { const n = Math.max(1, Math.ceil(Math.hypot(bx - ax, bz - az) / .12)), sx = (bx - ax) / n, sz = (bz - az) / n; let x = ax, z = az; for (let i = 0; i < n; i++) [x, z] = this.resolve(x + sx, z + sz, r); return [x, z]; }
   clear(ax, az, bx, bz, r) { const n = Math.ceil(Math.hypot(bx - ax, bz - az) / .2); for (let i = 0; i <= n; i++) { const t = n ? i / n : 0; if (this.free(ax + (bx - ax) * t, az + (bz - az) * t) < r) return false; } return true; }
   /** way round pools and walls: list of [x, z] including the goal, or null */
   path(ax, az, bx, bz, r = .35) {
-    [ax, az] = this.resolve(ax, az, r); [bx, bz] = this.resolve(bx, bz, r); if (this.clear(ax, az, bx, bz, r * .96)) return [[ax, az], [bx, bz]]; const c = .5, nx = Math.floor(BOX.w / c), nz = Math.floor(BOX.d / c), id = (x, z) => clamp(Math.floor((z - BOX.z) / c), 0, nz - 1) * nx + clamp(Math.floor((x - BOX.x) / c), 0, nx - 1), X = o => BOX.x + (o % nx + .5) * c, Z = o => BOX.z + ((o / nx | 0) + .5) * c, s = id(ax, az), t = id(bx, bz), cost = new Float32Array(nx * nz).fill(1e9), from = new Int32Array(nx * nz).fill(-1), heap = [[0, s]]; cost[s] = 0;
+    [ax, az] = this.resolve(ax, az, r); [bx, bz] = this.resolve(bx, bz, r); if (this.clear(ax, az, bx, bz, r * .96)) return [[ax, az], [bx, bz]]; return this.search(ax, az, bx, bz, r, .16) || this.search(ax, az, bx, bz, r, 0);
+  }
+  search(ax, az, bx, bz, r, spare) {
+    const c = .5, nx = Math.floor(BOX.w / c), nz = Math.floor(BOX.d / c), id = (x, z) => clamp(Math.floor((z - BOX.z) / c), 0, nz - 1) * nx + clamp(Math.floor((x - BOX.x) / c), 0, nx - 1), X = o => BOX.x + (o % nx + .5) * c, Z = o => BOX.z + ((o / nx | 0) + .5) * c, s = id(ax, az), t = id(bx, bz), stone = this.stone ||= Uint8Array.from({length: nx * nz}, (_, o) => this.free(X(o), Z(o)) > 0 && paved(X(o), Z(o)) < 0 ? 1 : 0), cost = new Float64Array(nx * nz).fill(1e9), done = new Uint8Array(nx * nz), from = new Int32Array(nx * nz).fill(-1), heap = [[0, s]]; cost[s] = 0;
     const up = v => { let i = heap.push(v) - 1; while (i) { const p = i - 1 >> 1; if (heap[p][0] <= heap[i][0]) break; [heap[p], heap[i]] = [heap[i], heap[p]]; i = p; } }, pop = () => { const v = heap[0], e = heap.pop(); if (heap.length) { heap[0] = e; let i = 0; for (;;) { let m = i, a = i * 2 + 1; for (const q of [a, a + 1]) if (q < heap.length && heap[q][0] < heap[m][0]) m = q; if (m === i) break; [heap[m], heap[i]] = [heap[i], heap[m]]; i = m; } } return v; };
-    while (heap.length) { const [, o] = pop(); if (o === t) break; const i = o % nx, j = o / nx | 0; for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) { if (!dx && !dz) continue; const u = i + dx, v = j + dz; if (u < 0 || v < 0 || u >= nx || v >= nz) continue; const q = v * nx + u, d = this.free(X(q), Z(q)); if (d < r && q !== t) continue; const n = cost[o] + (dx && dz ? 1.414 : 1) * (1 + .35 * smooth(1.1, r, d)) * (paved(X(q), Z(q)) < 0 ? 1 : 1.25); if (n < cost[q]) { cost[q] = n; from[q] = o; up([n + Math.hypot(X(q) - bx, Z(q) - bz) / c, q]); } } }
+    while (heap.length) { const [, o] = pop(); if (o === t) break; if (done[o]) continue; done[o] = 1; const i = o % nx, j = o / nx | 0; for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) { if (!dx && !dz) continue; const u = i + dx, v = j + dz; if (u < 0 || v < 0 || u >= nx || v >= nz) continue; const q = v * nx + u, d = this.free(X(q), Z(q)); if (d < r + spare && q !== t && Math.hypot(X(q) - ax, Z(q) - az) > .9 && Math.hypot(X(q) - bx, Z(q) - bz) > .9 || d < r * .8 && q !== t) continue; const n = cost[o] + (dx && dz ? 1.414 : 1) * (1 + .35 * smooth(1.1, r, d)) * (stone[q] ? 1 : 1.25); if (n < cost[q]) { cost[q] = n; from[q] = o; up([n + Math.hypot(X(q) - bx, Z(q) - bz) / c, q]); } } }
     if (from[t] < 0) return null; const L = [[bx, bz]]; for (let o = from[t]; o !== s && o >= 0; o = from[o]) L.push([X(o), Z(o)]); L.push([ax, az]); L.reverse(); const out = [L[0]]; let i = 0; while (i < L.length - 1) { let j = Math.min(L.length - 1, i + 40); while (j > i + 1 && !this.clear(...L[i], ...L[j], r * .96)) j--; out.push(L[j]); i = j; } return out;
   }
   /** keeps a camera above the ground, inside of the scenery and out of walls. p and target: {x, y, z}, p is changed */
   clampCamera(p, target, {margin = .28, outside = 5} = {}) {
     const e = inside(p.x, p.z); if (e < -outside) { const a = Math.atan2(p.x, -p.z), r = edge(a) + outside / .8, k = Math.hypot(p.x, p.z); p.x *= r / k; p.z *= r / k; } const h = e > 0 ? height(p.x, p.z) : -2.2; if (p.y < h + margin) p.y = h + margin; if (p.y > 26) p.y = 26;
-    let t = 1; const dx = p.x - target.x, dy = p.y - target.y, dz = p.z - target.z; for (const c of this.colliders) { if (!c.solid) continue; const h = hit(c, target, dx, dy, dz, margin); if (h < t) t = h; } if (t < 1) { t = Math.max(t, .08); p.x = target.x + dx * t; p.y = Math.max(target.y + dy * t, height(p.x, p.z) + margin); p.z = target.z + dz * t; } return p;
+    let t = 1; const dx = p.x - target.x, dy = p.y - target.y, dz = p.z - target.z; for (const c of this.colliders) { if (!c.solid) continue; const h = Math.min(hit(c, target, dx, dy, dz, margin), hit(c, target, dx, dy, dz, .06)); if (h < t) t = h; } if (t < 1) { t = Math.max(t, .05); p.x = target.x + dx * t; p.z = target.z + dz * t; p.y = Math.max(target.y + dy * t, height(p.x, p.z) + margin); } return p;
   }
 }
 /** share of the way from o along d until a collider (grown by m) is met */
