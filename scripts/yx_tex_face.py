@@ -6,6 +6,7 @@ import sys, os
 import numpy as np, cv2
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from yx_paint import *
+from scipy.interpolate import PchipInterpolator
 import yx_head_surface as H
 import yx_head_topo as T
 
@@ -26,54 +27,45 @@ def paint_lash():
         atlas[y0:y1, x0:x1] = im
     # ------------------------------------------------ upper
     L = 57.0; c = Canvas(0, L, -4.5, 9.5, 70, hexc("#5A5066"), 0.0)
-    A = np.array([0, 4, 10, 18, 26, 34, 41, 46, 50, 54, 57.0])
-    hi = np.array([0.12, 0.6, 1.7, 3.3, 4.1, 4.4, 4.3, 3.6, 2.4, 1.1, 0.05])
-    lo = np.array([-0.08, -0.20, -0.4, -0.5, -0.5, -0.6, -0.95, -1.0, -0.6, -0.2, -0.02])
-    aa = np.linspace(0, L, 200); H_ = np.interp(aa, A, hi); L_ = np.interp(aa, A, lo)
-    H_ = cv2.GaussianBlur(H_.astype(np.float32).reshape(1, -1), (0, 0), 5).ravel(); H_[-1] = 0.03
-    # soft halo, then the solid band
-    c.poly(np.vstack([np.c_[aa, H_ + 0.5], np.c_[aa, L_ - 0.1][::-1]]), "#8A7892", 0.35, blur=0.45)
-    c.poly(np.vstack([np.c_[aa, H_ * 0.93], np.c_[aa, L_][::-1]]), "#6A5F78", 0.95, blur=0.06)
-    c.poly(np.vstack([np.c_[aa, H_ * 0.62], np.c_[aa, L_][::-1]]), "#514860", 0.80, blur=0.45)
-    # flowing strands inside the band
-    for i in range(260):
-        a0 = rng.uniform(1, 52); u = a0 / L
-        ln = rng.uniform(5, 12) * np.interp(a0, [3, 10, 17, 24], [-.75, -.45, .55, 1.0])
-        h0 = rng.uniform(-0.3, 0.9); top = np.interp(np.clip(a0 + ln, 0, L), aa, H_)
-        h1 = top * rng.uniform(0.75, 1.12); am = a0 + ln * 0.45; hm = h0 + (h1 - h0) * rng.uniform(0.62, 0.8)
-        dark = rng.random() < 0.6
-        col = ["#413950", "#4A4159", "#584E69"][rng.integers(3)] if dark else ["#8D7F98", "#A497AE", "#77698A"][rng.integers(3)]
-        c.stroke([(a0, h0), (am, hm), (a0 + ln, h1)], rng.uniform(0.14, 0.30) if dark else rng.uniform(0.07, 0.13), col, rng.uniform(0.55, 0.95) if dark else rng.uniform(0.35, 0.75), (0.15, 0.55))
-    # spikes growing out of the band (S02): root a, root h, tip da, tip h, width
-    sp = [(17.0, 3.4, 1.0, 5.6, .30), (18.4, 3.5, 1.8, 6.4, .34), (26.6, 3.7, 2.4, 5.8, .28), (28.2, 3.7, 3.2, 6.5, .34), (35.6, 3.9, 4.6, 8.0, .46), (36.6, 3.9, 5.0, 6.5, .30), (41.5, 3.4, 8.0, 5.2, .42), (43.5, 3.0, 7.2, 4.0, .32),
-          (12.0, 3.0, -1.4, 4.3, .22), (8.6, 2.5, -2.0, 3.5, .22)]
-    for a0, h0, da, h1, w in sp:
-        p = [(a0 - da * 0.35, h0 - 1.6), (a0, h0 + 0.1), (a0 + da * 0.52, h0 + (h1 - h0) * 0.60), (a0 + da, h1)]
-        c.stroke(p, w * 1.15, "#5A4F68", 0.92, (0.1, 0.72)); c.stroke(p, w * 0.45, "#9486A0", 0.45, (0.3, 0.7))
-    # wing: long tapering strands past the outer corner, one flick below it
-    for h0, a0, a1, h1, w in ((1.5, 36, 57.0, 0.35, 1.5), (0.7, 38, 56.2, -0.1, 1.2), (2.4, 36, 54.6, 1.5, 1.0), (3.2, 36, 52.6, 2.9, .7), (0.1, 39, 52.0, -1.7, .75), (-0.2, 39, 49.0, -2.7, .5)):
-        c.stroke([(a0, h0), (a0 + (a1 - a0) * .55, h0 + (h1 - h0) * .30 + (.25 if h1 > -1 else -.1)), (a1, h1)], w, "#51475F", 0.95, (0.12, 0.75))
-    for i in range(26):
-        a0 = rng.uniform(34, 44); a1 = rng.uniform(50, 56.4); h0 = rng.uniform(0, 3); h1 = h0 * 0.25 + rng.uniform(-.1, .5)
-        c.stroke([(a0, h0), ((a0 + a1) / 2, h0 * .8 + .2), (a1, h1)], .10, ["#8D7F98", "#322B3D"][i % 2], .6, (.2, .6))
+    # height of the lash mass over the lid margin along its length (F01 / H01): thin at the inner corner, heaviest over the outer third, long point.
+    # The margin runs a = 0 .. 37 on the lid, 37 .. 57 is the wing.
+    A = np.array([0, 4, 8, 12, 16, 20, 25, 30, 34, 38, 41, 44, 47, 50, 53, 57.0])
+    hi = np.array([.02, .08, .55, 1.7, 2.7, 3.4, 4.0, 4.7, 5.3, 5.6, 5.3, 4.4, 3.3, 2.2, 1.2, .04]); lo = np.array([-.02, -.04, -.14, -.38, -.50, -.50, -.55, -.60, -.75, -.95, -1.0, -.85, -.60, -.40, -.20, -.01])
+    aa = np.linspace(0, L, 240); H_ = PchipInterpolator(A, hi)(aa); L_ = PchipInterpolator(A, lo)(aa); top = lambda a: np.interp(a, aa, H_)
+    c.poly(np.vstack([np.c_[aa, H_ * .92 + .10], np.c_[aa, L_][::-1]]), "#8A7C96", .34, blur=.42)                      # soft body
+    c.poly(np.vstack([np.c_[aa, H_ * .70], np.c_[aa, L_][::-1]]), "#665C75", .80, blur=.30)
+    c.poly(np.vstack([np.c_[aa, H_ * .42], np.c_[aa, L_][::-1]]), "#473F55", .82, blur=.32)
+    run = lambda a: np.interp(a, [0, 7, 12, 18, 25, 34, 44, 50], [-3.4, -1.2, 1.6, 5.2, 8.4, 10.4, 8.6, 6.0])               # sweep: back at the inner corner, outwards along the lid towards the wing
+    def lash(a0, q, w, col, o, h0=None, r=1.0, tp=(.12, .62)):
+        h0 = rng.uniform(-.35, .5) if h0 is None else h0; a1 = min(a0 + run(a0) * r, L - .2); h1 = top(a1) * q; c.stroke([(a0, h0), (a0 + (a1 - a0) * .46, h0 + (h1 - h0) * .60), (a1, h1)], w, col, o, tp)
+    for i in range(150): lash(rng.uniform(12.5, 49), rng.uniform(.50, 1.0), rng.uniform(.26, .56), ["#4A4158", "#564C66", "#3E364C"][i % 3], rng.uniform(.60, .95), r=rng.uniform(.6, 1.15))
+    for i in range(24): lash(rng.uniform(11, 47), rng.uniform(1.03, 1.17), rng.uniform(.20, .34), ["#4F465E", "#5E5470"][i % 2], rng.uniform(.75, .95), r=rng.uniform(.7, 1.1))          # broken upper edge
+    for i in range(70): lash(rng.uniform(10, 48), rng.uniform(.45, .98), rng.uniform(.05, .11), ["#A79CB4", "#8F839E", "#BDB3C8"][i % 3], rng.uniform(.35, .75), r=rng.uniform(.7, 1.1))          # light single hairs
+    # single long lashes that cross the crease (F01)
+    for a0, h0, da, h1, w in ((22.0, 2.6, 1.3, 6.3, .24), (27.6, 3.4, 2.6, 7.2, .28), (32.0, 3.8, 4.8, 8.7, .40), (33.6, 4.0, 4.4, 7.2, .24), (37.6, 4.2, 5.0, 7.7, .34), (42.6, 3.4, 6.2, 5.4, .32), (17.0, 2.0, .1, 4.9, .20)):
+        p = [(a0 - da * .30, h0 - 1.6), (a0, h0), (a0 + da * .55, h0 + (h1 - h0) * .55), (a0 + da, h1)]; c.stroke(p, w * 1.15, "#51475F", .94, (.1, .74)); c.stroke(p, w * .36, "#9C90AA", .45, (.3, .7))
+    # wing: strands that leave the lid and meet in one long point
+    for h0, a0, a1, h1, w in ((.9, 30, 57.0, .06, 1.25), (.1, 33, 56.4, -.04, 1.05), (1.9, 30, 55.6, .5, .95), (2.9, 29, 54.0, 1.1, .75), (3.7, 30, 52.0, 2.0, .58), (4.3, 31, 50.0, 3.0, .42), (-.40, 34, 51.8, -1.0, .46), (-.50, 34, 48.6, -1.9, .36)):
+        c.stroke([(a0, h0), (a0 + (a1 - a0) * .55, h0 + (h1 - h0) * .42 + (.18 if h1 > -1 else -.08)), (a1, h1)], w, "#4A4158", .92, (.42, .80))
+    for i in range(30): a0 = rng.uniform(32, 44); a1 = rng.uniform(49, 56.2); h0 = rng.uniform(0, 3.4); h1 = top(a1) * rng.uniform(.1, .8); c.stroke([(a0, h0), ((a0 + a1) / 2, h0 * .62 + h1 * .42), (a1, h1)], rng.uniform(.06, .11), ["#9C90AA", "#332C3F"][i % 2], .6, (.2, .6))
     # inner fans: thin hairs falling over the inner corner
-    for a0, h0, a1, h1, w in ((9, 0.4, 0.6, -0.5, .30), (8, 0.0, 1.0, -2.1, .28), (10.5, -0.1, 3.0, -3.0, .26), (6.5, 0.8, -0.0, 0.9, .24), (12.5, -0.2, 6.2, -2.7, .20), (7.0, .2, 0.2, -1.3, .22)):
-        c.stroke([(a0, h0), (a0 + (a1 - a0) * .5, h0 + (h1 - h0) * .30 + .25), (a1, h1)], w, "#5E5269", .85, (.05, .7))
+    for a0, h0, a1, h1, w in ((17.0, .9, .4, .1, .50), (16.0, .1, 1.6, -1.5, .44), (18.0, -.1, 4.6, -2.7, .36), (15.0, 1.7, 2.6, 1.9, .34), (17.5, 2.5, 6.4, 3.5, .30), (19.0, -.3, 8.8, -2.5, .24), (14.0, 1.1, 4.4, .95, .28), (18.5, 1.6, 7.0, 2.3, .26)):
+        c.stroke([(a0, h0), (a0 + (a1 - a0) * .5, h0 + (h1 - h0) * .42 + .12), (a1, h1)], w, "#6F5C70", .84, (.30, .72))
     # hairs hanging over the iris edge
     for a0, a1, h1 in ((13.5, 12.8, -1.7), (15, 14.8, -1.2), (17.2, 17.0, -1.5), (19.0, 19.2, -1.0), (21.4, 21.8, -1.6), (24.0, 24.5, -1.1), (26.5, 27.2, -1.6), (29.0, 30.0, -1.9), (30.5, 32.0, -2.6), (32.2, 34.0, -3.2), (33.5, 35.6, -2.8), (35.0, 37.4, -3.4), (36.4, 39.0, -2.6)):
         c.stroke([(a0, .2), ((a0 + a1) / 2 - .1, h1 * .5), (a1, h1)], .16, "#574C63", .70, (.05, .7))
-    c.poly(np.vstack([np.c_[aa[36:150], np.full(114, 0.16)], np.c_[aa[36:150], np.full(114, -0.42)][::-1]]), "#3A3247", 0.50, blur=0.10)
-    X_, _ = c.grid(); k_ = np.clip((X_ - .5) / 13.0, 0, 1); k_ = k_ * k_ * (3 - 2 * k_); c.a *= .34 + .66 * k_; c.rgb += (hexc("#9A7F90") - c.rgb) * ((1 - k_) * .75)[..., None]      # the inner corner thins out to brown hairs (H01)
+    c.poly(np.vstack([np.c_[aa[44:176], np.full(132, .14)], np.c_[aa[44:176], np.full(132, -.40)][::-1]]), "#3A3247", .45, blur=.10)
+    X_, _ = c.grid(); k_ = np.clip((X_ - 1.5) / 13.0, 0, 1); k_ = k_ * k_ * (3 - 2 * k_); c.a *= .80 + .20 * k_; c.rgb += (hexc("#8E7585") - c.rgb) * ((1 - k_) * .66)[..., None]      # the inner corner thins out to brown hairs (H01)
     place(c, 0.01, 0.99, 0.5, 0.99)
     # ------------------------------------------------ lower lash
     L2 = 46.0; c = Canvas(0, L2, -5.0, 1.2, 70, hexc("#8E7383"), 0.0)
     aa = np.linspace(4, 45.5, 120)
     w = np.interp(aa, [4, 12, 26, 36, 43, 45.5], [0.04, 0.12, 0.22, 0.32, 0.44, 0.1])
-    c.poly(np.vstack([np.c_[aa, w * 0.5], np.c_[aa, -w * 0.55][::-1]]), "#B38E9B", 0.80, blur=0.05)
-    c.poly(np.vstack([np.c_[aa[66:], w[66:] * 0.35], np.c_[aa[66:], -w[66:] * 0.4][::-1]]), "#8F6E7D", 0.62, blur=0.06)
+    c.poly(np.vstack([np.c_[aa, w * 0.5], np.c_[aa, -w * 0.55][::-1]]), "#BC98A4", 0.62, blur=0.06)
+    c.poly(np.vstack([np.c_[aa[66:], w[66:] * 0.35], np.c_[aa[66:], -w[66:] * 0.4][::-1]]), "#987684", 0.55, blur=0.07)
     for a0, da, h1, ww in ((12.0, -.5, -1.2, .12), (15.8, -.5, -1.7, .14), (16.8, .1, -1.2, .11), (21.2, .3, -2.2, .16), (22.4, .9, -1.5, .12), (26.6, 1.2, -2.6, .18), (27.7, 1.7, -1.7, .13), (31.0, 1.9, -2.7, .19), (32.2, 2.4, -1.7, .13),
                            (35.4, 2.7, -2.5, .19), (36.6, 3.1, -1.5, .14), (39.0, 3.4, -2.0, .19), (40.6, 3.5, -1.2, .15)):
-        c.stroke([(a0, .1), (a0 + da * .25, h1 * .55), (a0 + da, h1)], ww * 1.25, "#987686", .88, (.04, .75))
+        c.stroke([(a0, .1), (a0 + da * .25, h1 * .55), (a0 + da, h1)], ww * 1.2, "#A27F8D", .86, (.04, .75))
     place(c, 0.01, 0.99, 0.255, 0.49)
     # ------------------------------------------------ brow
     L3 = 54.0; c = Canvas(0, L3, -2.5, 2.5, 60, hexc("#B2A3BC"), 0.0)
@@ -87,10 +79,11 @@ def paint_lash():
     place(c, 0.01, 0.83, 0.01, 0.24)
     # outer corner wedge swatch
     c = Canvas(0, 10, -1, 1, 60, hexc("#6E5B6E"), 0.0)
-    a_ = np.linspace(0, 10, 60); w_ = np.interp(a_, [0, 3, 7, 9, 10], [.05, .30, .62, .50, .15])
-    c.poly(np.vstack([np.c_[a_, w_], np.c_[a_, -w_][::-1]]), "#957888", .70, blur=.10)
-    for i in range(16):
-        y0 = rng.uniform(-.5, .5); c.stroke([(rng.uniform(0, 4), y0 * .5), (6, y0 * .8), (rng.uniform(8, 10), y0)], .07, ["#6B5766", "#B9A0AE"][i % 2], .7, (.3, .4))
+    a_ = np.linspace(0, 10, 60); w_ = np.interp(a_, [0, 3, 7, 10], [.10, .50, .86, .95])
+    c.poly(np.vstack([np.c_[a_, w_ * .55], np.c_[a_, -w_][::-1]]), "#B08E9A", .50, blur=.18)                           # rosy brown hatching, dark beside the eye white, open towards the temple (F01)
+    for i in range(34):
+        y1 = rng.uniform(-.92, .58); y0 = y1 * .35 + .10; q = (y1 + .92) / 1.5; c.stroke([(rng.uniform(0, 5), y0), (6.4, (y0 + y1) / 2), (rng.uniform(8.6, 10), y1)], rng.uniform(.06, .12), ["#7A5F6E", "#93747F", "#6C5264"][i % 3], .10 + .62 * q, (.35, .30))
+    c.stroke([(0, .12), (5, .34), (10, .52)], .20, "#7A5F6E", .80, (.4, .1))
     place(c, 0.85, 0.999, 0.012, 0.08)
     save(OUT + "/T_YX_Lash.png", atlas)
 
@@ -110,12 +103,12 @@ def paint_iris():
     low = np.clip((-v - .10) / .45, 0, 1) * body; img = img + (hexc("#F7F1FA") - img) * (np.clip(f3 - .62, 0, 1) * 1.1 * low * .55)[..., None]                    # pale lines in the light half
     img = img * (1 - .055 * np.clip((.47 - pr) / .02, 0, 1))[..., None]; cr = np.exp(-((pr - .462 - .004 * np.sin(pth * 9)) / .0125) ** 2) * (.72 + .28 * np.abs(su) / .46); img = img + (hexc("#5E5880") - img) * (cr * .50)[..., None]      # collarette
     pe = np.hypot(su / .150, sv / .195); pc = hexc("#5F5978") + (hexc("#9088AE") - hexc("#5F5978")) * np.clip((-sv + .06) / .26, 0, 1)[..., None]; img = img + (pc - img) * (np.clip((1.05 - pe) / .13, 0, 1) * .88)[..., None]; img = img + (hexc("#4E4866") - img) * (np.exp(-((pe - 1.0) / .085) ** 2) * .55)[..., None]
-    lr = np.clip((r - .895) / .085, 0, 1) ** 1.2; lc = np.stack([np.interp(v.ravel(), [-1, -.35, .1, 1], [hexc(h)[i] for h in ("#A598B6", "#8A7E9E", "#6C637F", "#3D3852")]).reshape(N, N) for i in range(3)], -1); img = img + (lc - img) * (lr * .88)[..., None]
+    lr = np.clip((r - .895) / .085, 0, 1) ** 1.2; lc = np.stack([np.interp(v.ravel(), [-1, -.35, .1, 1], [hexc(h)[i] for h in ("#A598B6", "#8A7E9E", "#6C637F", "#3D3852")]).reshape(N, N) for i in range(3)], -1); img = img + (lc - img) * (lr * np.clip(.86 + .62 * v, .26, .92))[..., None]
     c = Canvas(-1, 1, -1, 1, R); c.rgb = np.clip(img, 0, 1).astype(np.float32); g = np.random.default_rng(11)
     c.blob(-.03, -.66, .40, .24, "#F7EEF7", .50, 2.2); c.blob(-.02, -.70, .17, .095, "#FFFFFF", .62, 2.2)                                                               # soft glow
     for i in range(22):                                                                                                                                              # faint crystal facets along the lower rim (S02)
         t = np.radians(g.uniform(192, 348)); q, d, w = g.uniform(.60, .84), g.uniform(.05, .13), g.uniform(.012, .034); e = np.array([np.cos(t), np.sin(t)]); f = np.array([-e[1], e[0]]); c.poly([e * q, e * (q + d * .5) + f * w, e * (q + d), e * (q + d * .5) - f * w], "#FFFFFF", g.uniform(.10, .30), blur=.004)
-    for t, q, ln, w, o in ((203, .83, .15, .026, .92), (217, .80, .10, .016, .70), (335, .82, .13, .022, .85), (322, .85, .09, .014, .70), (347, .84, .08, .013, .60), (233, .84, .07, .013, .55)):      # a few crisp glints
+    for t, q, ln, w, o in ((201, .90, .20, .030, .95), (214, .84, .12, .018, .75), (337, .90, .18, .026, .90), (324, .86, .11, .016, .75), (347, .84, .08, .013, .60), (233, .84, .07, .013, .55)):      # a few crisp glints
         e = np.array([np.cos(np.radians(t)), np.sin(np.radians(t))]); f = np.array([-e[1], e[0]]); c.poly([e * (q - ln * .5), e * q + f * w, e * (q + ln * .5), e * q - f * w], "#FFFFFF", o, blur=.003)
     for i in range(18): t, q, rad = g.uniform(0, np.pi), g.uniform(.30, .84), g.uniform(.004, .009); c.blob(np.cos(t) * q, np.sin(t) * q, rad, rad, "#F4EFFA", g.uniform(.35, .75), 3)
     for i in range(52):                                                                                                                                              # feathered strokes (H01, both upper sides)
@@ -158,24 +151,24 @@ def paint_skin():
     for s in (-1, 1):
         m = np.array([s, 1.0])
         # upper lid: rosy plane between lash and crease, soft socket shade up to the brow
-        cr = np.array([(16.0, 79.8), (19.5, 84.0), (25, 88.4), (31, 91.2), (37.5, 92.6), (44, 92.2), (50.5, 90.2), (56.5, 86.8), (61, 83.2)])
+        cr = np.array([(16.0, 87.0), (19.6, 89.2), (24.0, 91.0), (30.5, 92.3), (37.0, 92.6), (43.5, 92.0), (49.5, 90.7), (54.5, 89.0), (58.4, 87.2)])
         lid = np.vstack([U[6:74], cr[::-1]])
-        c.poly(lid * m, "#EFCFD9", .52, blur=.9)
+        c.poly(lid * m, "#F0D3DC", .46, blur=1.1)
         c.blob(s * 38, 95, 21, 6.5, "#EFDCE5", .50, 2.4)
         c.blob(s * 18.5, 90.5, 7.5, 8, "#EDD6E0", .55, 2.2)
         # crease line, broken like a pencil stroke
-        c.stroke(cr * m, .62, "#D9AEBB", .45, (.18, .25), blur=.18)
-        c.stroke(cr * m, .40, "#A97F90", .85, (.22, .28))
+        c.stroke(cr * m, .60, "#DDB6C2", .42, (.30, .35), blur=.20)
+        c.stroke(cr * m, .34, "#B48C9B", .80, (.34, .38))
         c.stroke((cr[1:7] + np.array([-.6, 1.5])) * m, .22, "#C79CAB", .50, (.4, .5))
         c.stroke((cr[4:9] + np.array([1.2, 1.5])) * m, .22, "#C79CAB", .50, (.4, .5))
         # lid rims
         c.stroke((U + np.array([0, .25])) * m, .7, "#A78A9A", .40, (.25, .02), blur=.12)
-        c.stroke((Lw[::-1] - np.array([0, .30])) * m, 1.0, "#E3B3C0", .75, (.05, .05), blur=.16)
-        c.stroke((Lw[::-1] - np.array([0, .10])) * m, .42, "#B78797", .80, (.30, .02))
+        c.stroke((Lw[::-1] - np.array([0, .30])) * m, 1.0, "#E8C0CB", .60, (.25, .05), blur=.18)
+        c.stroke((Lw[::-1] - np.array([0, .10])) * m, .36, "#BC909F", .66, (.55, .04))
         c.stroke((Lw[::-1] - np.array([0, 1.7])) * m, .8, "#F1CBD3", .55, (.2, .2), blur=.35)
         # inner canthus
         ic = T.eye_curve([0.0])[0]
-        c.blob(s * (ic[0] + .8), ic[1] - .1, 1.6, 1.2, "#EDB8C4", .85)
+        c.blob(s * (ic[0] + .8), ic[1] - .1, 1.6, 1.2, "#EFC2CC", .70)
         # outer corner shade under the wing
         oc = T.eye_curve([.5])[0]
         c.blob(s * (oc[0] + .6), oc[1] - .8, 2.6, 2.0, "#D9B2BC", .50)
@@ -219,6 +212,7 @@ def paint_skin():
     below = np.clip((.150 - vv4) / .018, 0, 1)
     lit = np.clip(((px - 4) * .55 - (pz + 14)) / 7.0, 0, 1) * np.clip((px - 2) / 8, 0, 1)
     k = below * (1 - .85 * lit) * np.clip((pz + 40) / 26, .35, 1)
+    ze = np.interp(pha, [0, 30, 60, 95, 130, 180], [-13.0, -14.5, -18.0, -22.0, -24.0, -24.5]); e_ = np.clip((pz - ze) / 1.6, 0, 1); k = k * e_ * e_ * (3 - 2 * e_)          # it ends in its own edge, well above the seam to the body
     tex = tex * (1 - k[..., None]) + (tex * hexc("#EADBE4")) * k[..., None]
     # scalp (F01-F04): fine strands combed back from a feathered hair line, so the head also reads without the hair objects
     phs = up((ph.reshape(n, n)).astype(np.float32)); tt4 = up(t.reshape(n, n).astype(np.float32)); r_ = np.random.default_rng(21); apx = np.abs(px)

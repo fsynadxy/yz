@@ -3,8 +3,8 @@
 One table for the collections of the master file, the meshes of the realtime build, the part panel and the web preview."""
 _o = lambda k: (f"YX_Piping_{k}", f"YX_Stars_{k}")
 #        key, name, object prefixes
-PARTS = [("Body", "素体", ("YX_Head", "YX_Eye", "YX_Iris", "YX_Lash", "YX_Brow", "YX_Teeth", "YX_Tongue", "YX_Body")),
-         ("Base", "打底", ("YX_BaseSuit",)),
+PARTS = [("Body", "裸模", ("YX_Head", "YX_Eye", "YX_Iris", "YX_Lash", "YX_Brow", "YX_Teeth", "YX_Tongue", "YX_Body")),
+         ("Base", "贴身打底", ("YX_BaseSuit",)),
          ("Bodice", "衣身", ("YX_Bodice",) + _o("Bodice")),
          ("Skirt", "短裙与衬裙", ("YX_Skirt", "YX_Petticoat") + _o("Skirt")),
          ("Belt", "双腰带与蝴蝶结", ("YX_Belt", "YX_Bow") + _o("Belt")),
@@ -16,6 +16,13 @@ PARTS = [("Body", "素体", ("YX_Head", "YX_Eye", "YX_Iris", "YX_Lash", "YX_Brow
          ("Hair", "头发", ("YX_Hair_",)),
          ("HairAcc", "发饰", ("YX_Acc",))]
 NAME = {k: n for k, n, _ in PARTS}
+
+
+def is_bare(worn):
+    """True while the trunk of the body is not covered: the skin is then shown as a plain porcelain mannequin."""
+    return not ("Base" in worn or ("Bodice" in worn and "Skirt" in worn))
+
+
 ORDER = [k for k, _, _ in PARTS]
 
 

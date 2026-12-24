@@ -60,7 +60,7 @@ def bodice_grid(B, nu=112, nv=30):
             j = np.searchsorted(ha, phi[k]) % len(ha); p, s = hull[j - 1], hull[j]; d = np.array([np.sin(a[k]), -np.cos(a[k])]); e = s - p
             den = d[0] * e[1] - d[1] * e[0]; rr[k] = (p[0] * e[1] - p[1] * e[0]) / den if abs(den) > 1e-9 else r[k]
         k_ = np.clip((z - 1.20) / .05, 0, 1) * .80 + .12
-        r = r + (np.maximum(rr, r) - r) * k_ + .0030
+        r = r + (np.maximum(rr, r) - r) * k_ + .0022
         G[i] = np.stack([np.sin(a) * r + WAIST[0], -np.cos(a) * r + WAIST[1], z], 1)
     from scipy.ndimage import gaussian_filter
     for c in range(3): G[..., c] = gaussian_filter(G[..., c], (1.0, 1.3), mode=("nearest", "wrap"))
@@ -75,7 +75,7 @@ def ring_r(G, z, phi):
 
 def belt_grid(G, z0, h, off, nu=112):
     phi = np.arange(nu) / nu * 360; a = np.radians(phi); rows = []
-    for dz, dr in ((-h / 2, 0), (-h / 2 + .002, .0014), (h / 2 - .002, .0014), (h / 2, 0)):
+    for dz, dr in ((-h / 2, 0), (-h / 2 + .002, .0011), (h / 2 - .002, .0011), (h / 2, 0)):
         z = z0 + dz + .0050 * np.cos(a); r = ring_r(G, np.clip(z0, 1.152, 1.30), phi) + off + dr
         rows.append(np.stack([np.sin(a) * r, -np.cos(a) * r + WAIST[1], z], 1))
     return np.array(rows)
@@ -94,7 +94,7 @@ def skirt_grid(G, per=11, nv=26):
         lap = np.interp(q, [0, .15, .55, 1], [1.02, .85, .95, 1.28])                      # folds overlap towards the hem
         phi = 360 * (s - lap * np.sin(th) / (2 * np.pi * NP)) + 9.0
         a = np.radians(phi); pa = np.abs((phi + 180) % 360 - 180)
-        R1 = 1 / np.sqrt((np.sin(a) / .181) ** 2 + (np.cos(a) / np.where(np.cos(a) > 0, .166, .120)) ** 2)
+        R1 = 1 / np.sqrt((np.sin(a) / .170) ** 2 + (np.cos(a) / np.where(np.cos(a) > 0, .166, .120)) ** 2)
         amp = np.interp(q, [0, .06, .12, .5, 1], [.0004, .0010, .0040, .0085, .0135])
         flare = np.interp(q, [0, .10, .30, .60, 1], [0, .13, .355, .665, 1])              # slight hip curve
         r = r0(phi) * (1 - flare) + R1 * flare - amp * np.cos(th) * (1 + .18 * np.sin(5 * a + 1))
@@ -268,7 +268,7 @@ def petticoat_grid(nu=72, nv=18):
     s = np.linspace(-1, 1, nu); t = np.linspace(0, 1, nv); G = np.empty((nv, nu, 3)); a = s * np.radians(83)
     for i, q in enumerate(t):
         z = 1.05 + (.684 + .006 * np.sign(np.sin(s * 22)) * 0 + .005 * np.sin(s * 17) - 1.05) * q
-        rx, ry = np.interp(z, [.684, .85, 1.05], [.138, .131, .106]), np.interp(z, [.684, .85, 1.05], [.140, .118, .098])
+        rx, ry = np.interp(z, [.684, .85, 1.05], [.138, .128, .104]), np.interp(z, [.684, .85, 1.05], [.140, .104, .080])
         w = 1 + .040 * np.sin(s * 30) * q; G[i] = np.stack([np.sin(a) * rx * w, np.cos(a) * ry * w - .018, z], 1)
     return G
 
@@ -313,9 +313,9 @@ def bow_pieces():
 def build(mats):
     """mats: dict white, dark, gold, black, ..."""
     B = Body(arms=False); W, D, E = mats["white"], mats["dark"], mats["edge"]; O = []
-    bod = clear_of(bodice_grid(B), tree=B.t, axis=WAIST, gap=.0044); SURF["bodice"] = bod; O.append(shell("YX_Bodice", bod, COL, (mats["bodice"], W, E), thick=.0016, closed=True, out=-1))
-    for nm, z, off in (("YX_Belt1", 1.2215, .0016), ("YX_Belt2", 1.1735, .0036)):
-        g = belt_grid(bod, z, .0190, off); SURF[nm] = g; O.append(shell(nm, g, COL, (mats["leather"],) * 3, thick=.0016, closed=True, out=-1))
+    bod = clear_of(bodice_grid(B), tree=B.t, axis=WAIST, gap=lambda z: np.interp(z, [1.255, 1.275, 1.31], [.0032, .0042, .0042])); SURF["bodice"] = bod; O.append(shell("YX_Bodice", bod, COL, (mats["bodice"], W, E), thick=.0012, closed=True, out=-1))
+    for nm, z, off in (("YX_Belt1", 1.2215, .0010), ("YX_Belt2", 1.1735, .0026)):
+        g = belt_grid(bod, z, .0190, off); SURF[nm] = g; O.append(shell(nm, g, COL, (mats["leather"],) * 3, thick=.0013, closed=True, out=-1))
     sk = clear_of(skirt_grid(bod), tree=B.t, axis=WAIST, gap=lambda z: np.interp(z, [.888, 1.11, 1.150, 1.166], [.0105, .0095, .0040, .0])); SURF["skirt"] = sk; O.append(shell("YX_Skirt", sk, COL, (mats["skirt"], mats["skirt_in"], E), thick=.0014, closed=True, out=-1))
     cg, ct = collar_grid(); full = np.concatenate([(cg * np.array([-1, 1, 1]))[:, ::-1], cg[:, 1:]], 1); SURF["collar"] = cg; SURF["collar_t"] = ct
     O.append(shell("YX_Collar", full[:, :-1], COL, (mats["collar"], W, E), thick=.0016, closed=True, out=-1))
@@ -327,7 +327,7 @@ def build(mats):
     SURF["overlay"] = ov; O += both("YX_TrainOverlay", ov, (W, mats["white_in"], E), thick=.0014, out=-1)
     bp = clear_of(back_panel_grid(), [(sk, True)], gap=.0060, axis=WAIST, closed=False); SURF["back"] = bp; O.append(shell("YX_TrainBack", bp, COL, (mats["train"], D, E), thick=.0018, out=1))
     lg = lining_grid(); SURF["lining"] = lg; O += both("YX_TrainLining", lg, (D, D, D), thick=.0014, out=-1)
-    pg = petticoat_grid(); SURF["petti"] = pg; O.append(shell("YX_Petticoat", pg, COL, (mats["white_in"], mats["petti"], E), thick=.0012, out=1))
+    pg = clear_of(petticoat_grid(), tree=B.t, axis=WAIST, gap=.0045, closed=False); SURF["petti"] = pg; O.append(shell("YX_Petticoat", pg, COL, (mats["white_in"], mats["petti"], E), thick=.0012, out=1))
     st = streamer_grid(); SURF["streamer"] = st; O += both("YX_Streamer", st, (W, W, E), thick=.0012, out=1)
     c, bw = bow_pieces()
     for nm, G, sg in bw: O.append(shell(f"YX_Bow_{nm}", G, COL, (mats["ribbon"],) * 3, thick=.0014, out=1 if nm.startswith("Tail") else (1 if sg < 0 else -1)))

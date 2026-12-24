@@ -149,11 +149,11 @@ def build_head():
     me.normals_split_custom_set_from_vertices(N3.tolist())
     set_attr(me, "region", rg2)
     ow = np.where(rg2 >= 2, 0.0, 1.0)
-    eq = np.zeros(len(P)); eq[earq] = 1; ow = np.where(np.r_[eq, eq[off]] > 0, 0.0, ow); ow = np.where((rg2 == 0) & (P2[:, 2] < -24), 0.0, ow)          # no contour shell inside of the ear and in the overlap with the body
+    eq = np.zeros(len(P)); eq[earq] = 1; ow = np.where(np.r_[eq, eq[off]] > 0, 0.0, ow); ow = np.where((rg2 == 0) & (P2[:, 2] < -27.6), 0.0, ow)          # no contour shell inside of the ear and in the overlap with the body
     ax = np.abs(P2[:, 0]); fz = P2[:, 2]
-    ex = ((ax - T.EYE_X) / 27.0) ** 2 + ((fz - 78) / 13.0) ** 2; front = P2[:, 1] < -12
-    ow = np.where((rg2 == 0) & front & (ex < 1.0), 0.0, ow)
-    mx = (ax / 11.0) ** 2 + ((fz - 30) / 4.5) ** 2; ow = np.where((rg2 == 0) & front & (mx < 1), np.clip((mx - .5) * 2, 0, 1), ow)
+    front = P2[:, 1] < -12; E_ = T.eye_curve(np.linspace(0, 1, 260, endpoint=False)); from scipy.spatial import cKDTree; from yx_ear import _inside; near = np.flatnonzero((rg2 == 0) & front & (np.abs(fz - 78) < 16)); q_ = np.c_[ax[near], fz[near]]
+    d_ = cKDTree(E_).query(q_)[0]; d_[_inside(q_, E_)] = 0; r0 = np.interp(ax[near], [T.EYE_X - 6, T.EYE_X + 8], [5.5, .5]); ow[near] = np.clip((d_ - r0) / 1.8, 0, 1) * ow[near]                                    # thins out towards the rim of the eye
+    mx = np.hypot(np.maximum(ax - 6.5, 0), (fz - 29.6) * 1.3); ow = np.where((rg2 == 0) & front, np.clip((mx - .45) / 1.6, 0, 1) * ow, ow)              # and towards the mouth line
     vg = obj.vertex_groups.new(name="OL")
     for i, w0 in enumerate(ow):
         if w0 > 0: vg.add([i], float(w0), "REPLACE")
@@ -192,14 +192,14 @@ def build_eyes():
         P = S_xz(np.clip(x, 13.0, 61.5), z)
         # plane through the iris centre, blended with the lid surface near the rim
         p0 = S_xz([T.EYE_X], [78.0])[0]
-        slope = 0.62
-        yp = p0[1] + slope * (x - T.EYE_X) + 0.016 * (x - T.EYE_X) ** 2 + 0.010 * (z - 78) ** 2 * 0.6
+        a, b = S_xz([T.EYE_X - 9, T.EYE_X + 9], [78.0, 78.0])[:, 1]; slope = (b - a) / 18
+        yp = p0[1] + slope * (x - T.EYE_X) + 0.012 * (x - T.EYE_X) ** 2 + 0.006 * (z - 78) ** 2
         r = np.clip(np.abs(x - T.EYE_X) / 19.0, 0, 1) ** 2
         y = (np.maximum(yp, P[:, 1] - 0.4) * (1 - r) + P[:, 1] * r)
         return np.c_[x, y + d, z]
     rs = [0.12, 0.25, 0.4, 0.55, 0.7, 0.84, 0.95, 1.03, 1.12]
     V, F = eye_fan(rs)
-    Pw = ball(V, 2.1 - 1.55 * smoothstep(27.5, 19.5, V[:, 0]) - 1.15 * smoothstep(53.0, 58.0, V[:, 0]))          # close to the lid edge in both corners: no socket wall shows
+    Pw = ball(V, 2.1 - 1.55 * smoothstep(27.0, 19.5, V[:, 0]) - 1.15 * smoothstep(49.5, 54.5, V[:, 0]))          # close to the lid edge in both corners: no socket wall shows
     uvw = np.c_[(V[:, 0] - T.EYE_X) / 52 + 0.5, (V[:, 1] - 78) / 26 + 0.5]
     # iris
     nr, ns = 9, 48
@@ -255,11 +255,16 @@ def strip(rows, us, vs):
 LASH_MM = dict(up_len=57.0, up_lo=-4.5, up_hi=9.5, lo_len=46.0, lo_lo=-5.0, lo_hi=1.2)
 
 
+def lid_angle(x, z=80.0):
+    """Direction (radians from the front) in which the surface faces at x; the lashes stand off along it."""
+    x = np.asarray(x, float); g = np.linspace(14, 60, 24); y = S_xz(g, np.full(24, z))[:, 1]; a = np.arctan(np.gradient(y, g)); k = np.ones(5) / 5; a = np.convolve(np.pad(a, 2, "edge"), k, "valid"); return np.clip(np.interp(x, g, a), 0, np.radians(58))
+
+
 def upper_lash_path(n=40):
     """Lid margin followed by the wing, (n,3) in mm and the running length."""
-    s = np.linspace(0.012, 0.402, 30)
-    C = T.eye_curve(s); A = S_xz(C[:, 0], C[:, 1])
-    W = np.array([(53.6, -41.4, 83.15), (56.8, -38.0, 82.5), (60.0, -35.2, 82.2), (63.4, -32.6, 82.4), (66.8, -30.0, 83.2), (70.2, -27.4, 84.5)])          # stands off the temple: the wing lies on top of the side hair (H01, H03)
+    s = np.linspace(0.012, 0.402, 60)
+    C = T.eye_curve(s); C = C[C[:, 0] > T.EYE_X - 10.6][::2]; C = np.vstack([[(13.2, 74.0), (15.5, 76.9), (18.3, 79.6), (21.5, 81.8)], C]); A = S_xz(C[:, 0], C[:, 1])          # the hairs of the inner corner run past it, down along the nose (F01)
+    W = np.array([(51.2, 0, 82.15), (54.4, 0, 81.35), (57.6, 0, 81.1), (60.8, 0, 81.4), (63.9, 0, 82.1), (66.8, 0, 83.1)]); d = W[:, 0] - A[-1, 0]; W[:, 1] = A[-1, 1] + np.tan(lid_angle(A[-1, 0])) * d + .016 * d ** 2          # stands off the temple: the wing lies on top of the side hair (H01, H03)
     A = np.vstack([A, W])
     return spline(A, n)
 
@@ -271,11 +276,11 @@ def build_lashes():
     fu = L / L[-1]                                        # 0 inner .. 1 wing tip
     tang = unit(np.gradient(P, axis=0))
     # outward direction of the lid: mostly forward, turning sideways at the outer corner
-    ph = np.radians(np.interp(P[:, 0], [15, 37, 50, 58, 71], [4, 26, 44, 62, 74]))
+    ph = lid_angle(P[:, 0])
     fwd = np.stack([np.sin(ph), -np.cos(ph), np.zeros(n)], 1)
     up = np.array([0, 0, 1.0]) + 0.0 * fwd
     up = unit(up - (up * tang).sum(1, keepdims=True) * tang * 0.75)
-    H1 = np.interp(fu, [0, .1, .3, .6, .75, .9, 1], [0.75, 0.9, 1, 1.0, 0.95, 0.8, 0.6])
+    H1 = np.interp(fu, [0, .1, .8, 1], [0.9, 1, 1.0, 0.9])
     rows, vs = [], []; off = .75 * np.exp(-((fu - .62) / .15) ** 2)                       # the lid bulges forward beside the outer corner
     for h in (-4.5, -2.2, 0.0, 1.8, 3.6, 5.6, 7.6, 9.5):
         if h <= 0:
@@ -290,7 +295,7 @@ def build_lashes():
     lashes = [(V, U, F)]
     # lower lashes
     s = np.linspace(0.985, 0.515, 34); C = T.eye_curve(s); Q = S_xz(C[:, 0], C[:, 1])
-    ph = np.radians(np.interp(Q[:, 0], [15, 37, 50, 58], [4, 26, 44, 62]))
+    ph = lid_angle(Q[:, 0], 72.0)
     fwd = np.stack([np.sin(ph), -np.cos(ph), np.zeros(len(Q))], 1); u = np.linspace(0, 1, len(Q))
     tang = unit(np.gradient(Q, axis=0)); dn = np.array([0, 0, -1.0]) * np.ones((len(Q), 1)); dn = unit(dn - (dn * tang).sum(1, keepdims=True) * tang * 0.7)
     rows, vs = [], []
@@ -301,18 +306,18 @@ def build_lashes():
     V2, U2, F2 = strip(rows, u, vs)
     U2 = np.c_[U2[:, 0] * 0.98 + 0.01, 0.255 + U2[:, 1] * 0.235]; F2 = [f[::-1] for f in F2]
     # outer corner wedge: closes the gap between wing and lower lash line
-    e_ = np.vstack([T.eye_curve(np.linspace(.615, .512, 9)), [(59.4, 81.2), (60.6, 81.9)]]); q_ = spline(e_, 14); wk_ = np.interp(np.linspace(0, 1, 14), [0, .35, .8, 1], [.24, .52, .88, .70])
+    e_ = np.vstack([T.eye_curve(np.linspace(.615, .512, 9)), [(55.2, 78.7), (55.6, 80.2), (56.3, 81.6)]]); q_ = spline(e_, 14); wk_ = np.interp(np.linspace(0, 1, 14), [0, .35, .7, 1], [.14, .42, .85, 1.10])
     nr_ = np.gradient(q_, axis=0); nr_ = unit(np.stack([nr_[:, 1], -nr_[:, 0]], 1))
     rows, vs = [], []
-    for k_, v_ in ((-1.5, 1.0), (0, .5), (1.5, 0.0)):
+    for k_, v_ in ((-.45, 1.0), (.95, .5), (2.35, 0.0)):
         z_ = q_ + nr_ * (k_ * wk_)[:, None]; b_ = S_xz(np.minimum(z_[:, 0], 62.0), z_[:, 1]); b_[:, 0] = z_[:, 0]
-        a_ = np.radians(np.interp(z_[:, 0], [50, 63], [44, 70]))
+        a_ = lid_angle(z_[:, 0], 77.0)
         rows.append(b_ + np.stack([np.sin(a_), -np.cos(a_), 0 * a_], 1) * .5); vs.append(v_)
     V4, U4, F4 = strip(rows, np.linspace(0, 1, 14), vs); U4 = np.c_[U4[:, 0] * .14 + .855, 0.015 + U4[:, 1] * .06]
     # brow
-    B = np.array([(13.4, 101.0), (18.8, 102.7), (26.3, 103.9), (38.8, 104.6), (49.0, 104.1), (56.5, 102.9), (62.5, 101.2)])
+    B = np.array([(13.4, 99.8), (17.6, 101.4), (24.0, 103.0), (33.5, 104.0), (42.0, 103.8), (51.0, 102.4), (59.0, 99.9)])
     c = spline(B, 24); nrm = np.gradient(c, axis=0); nrm = np.stack([-nrm[:, 1], nrm[:, 0]], 1); nrm = unit(nrm)
-    wd = np.interp(np.linspace(0, 1, 24), [0, .15, .5, .8, 1], [2.1, 2.3, 2.1, 1.5, .8])
+    wd = np.interp(np.linspace(0, 1, 24), [0, .15, .5, .8, 1], [1.9, 2.1, 1.9, 1.3, .7])
     rows, vs = [], []
     for k in (-1, 0, 1):
         q = c + nrm * (wd * k)[:, None]; p = S_xz(np.minimum(q[:, 0], 62.4), q[:, 1])

@@ -3,7 +3,7 @@ const OUT = process.argv[2] || '../../Yinxing_v1_网页预览.html';
 const r = await esbuild.build({entryPoints: ['viewer.js'], bundle: true, minify: true, format: 'iife', write: false, legalComments: 'none'}); const js = r.outputFiles[0].text.replace(/<\/script/gi, '<\\/script'), glb = fs.readFileSync('viewer.glb').toString('base64'), skins = fs.readFileSync('skins.json', 'utf8');
 fs.writeFileSync(OUT, `<!DOCTYPE html>
 <html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>银星 v1 网页预览</title>
-<meta name="claude:search" content="银星 v1 角色模型的实时三维预览（3D character viewer）。可以拖动旋转和缩放，在部件面板里逐件穿上或取下衣物、头发和饰品，单独查看某一件，用滑杆从素体一步步穿到完整造型，并切换上色、素模、布线、透视四种检查方式。画面是浅紫色长发、白色礼服与中筒靴的日系二次元卡通着色角色，单页 WebGL 模型展示。">
+<meta name="claude:search" content="银星 v1 角色模型的实时三维预览（3D character viewer）。可以拖动旋转和缩放，在部件面板里逐件穿上或取下衣物、头发和饰品，单独查看某一件，用滑杆从不带衣物的光面人模一步步穿到完整造型，并切换上色、素模、布线、透视四种检查方式。画面是浅紫色长发、白色礼服与中筒靴的日系二次元卡通着色角色，单页 WebGL 模型展示。">
 <style>
 :root{--ink:#4a4254;--soft:#857b92;--bg:#faf8fb;--panel:rgba(255,255,255,.86);--line:#ddd4e2;--on:#4e4656;--onink:#fff;--off:#f0ebf3}
 body.dark{--ink:#ece6f1;--soft:#b3a8c0;--bg:#2b2733;--panel:rgba(56,51,66,.88);--line:#544c60;--on:#ece6f1;--onink:#2b2733;--off:#3a3444}
@@ -21,9 +21,9 @@ aside h2{font-size:15px;margin:0}#steptext{margin:0 0 6px;font-size:13px;color:v
 @media(max-width:860px){#open{display:block}aside{display:none;top:max(64px,calc(env(safe-area-inset-top) + 58px));max-height:calc(100vh - 210px)}body.panel aside{display:block}#list button{min-height:38px}}
 @media(max-width:640px){aside{width:min(212px,56vw);padding:10px}#list button{padding:4px 7px;font-size:12.5px}.row button{padding:6px 4px;font-size:13px}}
 @media(max-width:640px){nav button{padding:7px 10px;font-size:13px}nav hr{display:none}}
-</style></head><body><div id="stage"></div><header><h1>银星 v1</h1><p>实时版，287,096 面。拖动旋转，滚轮或双指缩放。</p></header><div id="load">正在载入模型…</div>
+</style></head><body><div id="stage"></div><header><h1>银星 v1</h1><p>实时版，292,108 面。拖动旋转，滚轮或双指缩放。</p></header><div id="load">正在载入模型…</div>
 <button id="open" aria-expanded="false" aria-controls="parts">部件</button>
-<aside id="parts" aria-label="部件与检查方式"><h2>逐件穿着</h2><p id="steptext" aria-live="polite">全部穿上</p><input id="step" type="range" min="0" max="10" step="1" aria-label="从素体开始穿到第几件"><div class="row"><button id="none">只留素体</button><button id="all">全部穿上</button></div><ul id="list"></ul><div class="modes" role="group" aria-label="检查方式"><button data-mode="color">上色</button><button data-mode="clay">素模</button><button data-mode="wire">布线</button><button data-mode="xray">透视</button></div></aside>
+<aside id="parts" aria-label="部件与检查方式"><h2>逐件穿着</h2><p id="steptext" aria-live="polite">全部穿上</p><input id="step" type="range" min="0" max="11" step="1" aria-label="从裸模开始穿到第几件"><div class="row"><button id="none">裸模</button><button id="all">全部穿上</button></div><ul id="list"></ul><div class="modes" role="group" aria-label="检查方式"><button data-mode="color">上色</button><button data-mode="clay">素模</button><button data-mode="wire">布线</button><button data-mode="xray">透视</button></div></aside>
 <nav aria-label="视角与显示"><button data-view="three">3/4</button><button data-view="front">正面</button><button data-view="left">左侧</button><button data-view="back">背面</button><button data-view="right">右侧</button><button data-view="bust">半身</button><button data-view="face">面部</button><hr><button id="line">描边</button><button id="spin">自动旋转</button><button id="dark">深色背景</button></nav>
 <script type="application/json" id="skins">${skins}</script><script type="application/octet-stream" id="model">${glb}</script><script>${js}</script></body></html>`);
 console.log('html', (fs.statSync(OUT).size / 1e6).toFixed(2), 'MB');

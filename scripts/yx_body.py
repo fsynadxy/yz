@@ -286,6 +286,51 @@ def extents(P, E, zq, axis, sign=1, absx=False):
     ok = ~np.isnan(out); return np.interp(zq, zq[ok], out[ok])
 
 
+# ------------------------------------------------------------------ silhouette of the drawings
+# The mannequin gives the base.  Its side view hides the small of the back behind the arm, and waist, rib cage, seat, calves and shoulder line of the
+# outfit without hair and sleeves (U01 - U03) and of the main sheet (A01) are different: the finished body follows those.
+#                  height, half width, front, back (mm)
+ART_TRUNK = np.array([(885, 119.6, -117, 32), (900, 121.9, -117, 34), (925, 124.4, -116.5, 43), (950, 125.4, -115, 54), (1000, 124, -112, 70), (1050, 113, -114.5, 58), (1090, 98, -112.5, 36), (1120, 82, -108, 20), (1150, 66.5, -104, 12), (1173.5, 61, -102, 11),
+                      (1200, 61.8, -101, 16.5), (1221.5, 65.3, -101.5, 24), (1240, 71.3, -103, 32), (1260, 79, -106.5, 40), (1280, 86, -114.6, 46.5), (1290, 89.5, -116.2, 48.8), (1300, 92, -115.2, 50), (1330, 98, -101, 52)], float) * 1e-3
+#                  height, width and depth factor of one leg
+ART_LEG = np.array([(120, .95, 1), (150, .94, .95), (190, .87, .84), (220, .86, .79), (260, .87, .77), (300, .89, .77), (340, .93, .78), (380, .955, .79), (420, .93, .80), (460, .935, .825), (500, .91, .83), (520, .885, .835), (540, .85, .84), (560, .825, .85),
+                    (580, .815, .87), (600, .845, .875), (620, .88, .88), (660, .92, .88), (700, .94, .885), (740, .945, .875), (780, .95, .87), (820, .955, .885), (860, .965, .905), (885, .98, .925), (925, 1, .95)], float) * [1e-3, 1, 1]          # between U01 / U02 and the slimmer A01
+SHOULDER = .0145
+
+
+def to_art(P, F, warm, whead, whand, wfoot, M, deg, side, trunk_only=False):
+    from scipy.interpolate import PchipInterpolator as PI; from scipy.ndimage import gaussian_filter1d as gf
+    P = P.copy(); arm = np.clip((.5 - warm) / .45, 0, 1); T = [PI(ART_TRUNK[:, 0], ART_TRUNK[:, i]) for i in (1, 2, 3)]; Lx, Ly = PI(ART_LEG[:, 0], ART_LEG[:, 1]), PI(ART_LEG[:, 0], ART_LEG[:, 2])
+    zt = np.linspace(.885, 1.33, 180); zl = np.linspace(.125, .925, 200); EB = edges_of(F, (warm < .35) & (whead < .2)); s = np.where(side == 0, np.where(P[:, 0] < 0, -1.0, 1.0), side); EL = edges_of(F, (warm < .3) & (s > 0)); leg = {}          # side: +1 / -1 by skin weight, a few vertices of the toes and thighs lie across the middle
+    for it in range(2 if trunk_only else 4):
+        z = P[:, 2]; kt = arm * smo((z - .85) / .075) * smo((1.352 - z) / .030); kl = (warm < .3) * smo((.925 - z) / .075) * (not trunk_only)
+        wc, fc, bc = extents(P, EB, zt, 0, 1, True), extents(P, EB, zt, 1, -1), extents(P, EB, zt, 1, 1); q = np.clip(z, zt[0], zt[-1]); w0, f0, b0 = [np.interp(q, zt, a) for a in (wc, fc, bc)]; w1, f1, b1 = [np.interp(q, zt, a + gf(t(zt) - a, 4.5, mode="nearest")) for t, a in zip(T, (wc, fc, bc))]          # soft correction: no corner of the table may show on the surface
+        in_, ou, lf, lb = extents(P, EL, zl, 0, -1), extents(P, EL, zl, 0, 1), extents(P, EL, zl, 1, -1), extents(P, EL, zl, 1, 1)
+        if it == 0:                                                             # goal of the legs, from the mannequin shape; the inner contour stays, both legs keep close
+            h, d = (ou - in_) / 2 * Lx(zl), (lb - lf) / 2 * Ly(zl); kb = smo((.335 - zl) / .045); ky = kb * smo((zl - .135) / .04)          # below the cuff the ankle sits in the axis of the boot, clear of its wall
+            cb, B = .030, np.array([(.150, .0300, .0400, -.0300), (.166, .0188, .0280, -.0316), (.197, .0186, .0252, -.0327), (.231, .0195, .0268, -.0331), (.265, .0205, .0290, -.0336), (.318, .0219, .0296, -.0333), (.365, .2, .2, -.0300)]); Bz = [np.interp(zl, B[:, 0], B[:, k]) for k in (1, 2, 3)]
+            c = in_ + h - .003 * smo((.76 - zl) / .14); leg = dict(c=c * (1 - kb) + cb * kb, h=np.minimum(h, Bz[0]), y=(lf + lb) / 2 * (1 - ky) + Bz[2] * ky, d=np.minimum(d, Bz[1]))
+        ql = np.clip(z, zl[0], zl[-1]); I = lambda a: np.interp(ql, zl, a); x = P[:, 0] * s
+        nx = P[:, 0] * (1 + (w1 / w0 - 1) * kt); lx = I(leg["c"]) + (x - I((in_ + ou) / 2)) * I(leg["h"]) / I((ou - in_) / 2)
+        ny = P[:, 1] + ((f1 + b1) / 2 + (P[:, 1] - (f0 + b0) / 2) * (b1 - f1) / (b0 - f0) - P[:, 1]) * kt; ly = I(leg["y"]) + (P[:, 1] - I((lf + lb) / 2)) * I(leg["d"]) / I((lb - lf) / 2)
+        P[:, 0] = nx + (np.maximum(lx, .0016) * s - P[:, 0]) * kl; P[:, 1] = ny + (ly - P[:, 1]) * kl
+        if it < 3 and not trunk_only: P = smooth(P, M, deg, np.clip(kt + kl, 0, 1) * (wfoot < .2) * .5, 2, taubin=True)
+    if trunk_only: return P
+    ax = np.abs(P[:, 0]); P[:, 2] += SHOULDER * smo((ax - .026) / .058) * smo((P[:, 2] - 1.288) / .084) * (whead < .5); return P
+
+
+def plain_front(P, F, warm, whead, s=.021):
+    """The front of the trunk as one continuous mannequin surface: a local quadratic fit of the radius over angle and height, weighted by
+    vertex area.  Neither the uneven density of the base mesh nor any small relief can show through."""
+    c = np.array([0, -.030]); d = P[:, :2] - c; r = np.hypot(d[:, 0], d[:, 1]); a = np.arctan2(d[:, 0], -d[:, 1]); u = a * .095; z = P[:, 2]; A = np.zeros(len(P))
+    for f in F: v = P[list(f)]; e = .5 * np.linalg.norm(np.cross(v[2] - v[0], v[-1] - v[1])) / len(f); A[list(f)] += e
+    m = smo((1.50 - np.abs(a)) / .50) * smo((z - 1.150) / .05) * smo((1.410 - z) / .05) * np.clip((.30 - warm) / .2, 0, 1) * (whead < .2); T = np.flatnonzero(m > 1e-4); S = np.flatnonzero((warm < .45) & (whead < .3) & (np.abs(a) < 2.1) & (z > 1.08) & (z < 1.46)); new = np.empty(len(T))
+    for k in range(0, len(T), 256):
+        t = T[k:k + 256]; du, dz = (u[S][None] - u[t][:, None]) / s, (z[S][None] - z[t][:, None]) / s; w = A[S][None] * np.exp(-.5 * (du ** 2 + dz ** 2)); B = np.stack([np.ones_like(du), du, dz, du * du, du * dz, dz * dz], -1)
+        N_ = np.einsum("tsi,ts,tsj->tij", B, w, B); b = np.einsum("tsi,ts,s->ti", B, w, r[S]); N_ += np.eye(6)[None] * 1e-6 * N_[:, :1, :1]; new[k:k + 256] = np.linalg.solve(N_, b[..., None])[:, 0, 0]
+    q = P.copy(); r2 = r[T] + (new - r[T]) * m[T]; q[T, :2] = c + d[T] / r[T][:, None] * r2[:, None]; return q
+
+
 def build(flat=False, stage=9):
     P = pose(flat); F = faces(); N = len(P); n = list(D["names"]); W = D["W"].astype(float)
     M, deg = adjacency(F, N)
@@ -353,6 +398,11 @@ def build(flat=False, stage=9):
     P = sdf_project(P, w, M, deg)
     elb = np.exp(-((P[:, 2] - 1.185) / .045) ** 2) * np.clip(warm * 1.5, 0, 1); P = smooth(P, M, deg, elb, 22)
     wst = np.exp(-((P[:, 2] - 1.200) / .030) ** 2) * (warm < .3); P = smooth(P, M, deg, wst, 30)
+    lr = [sum(W[:, i] for i, k in enumerate(n) if k.startswith(("thigh", "calf", "foot", "ball")) and k.endswith(e)) for e in ("_l", "_r")]; side = np.sign(lr[0] - lr[1]) * (np.maximum(*lr) > .25); side = side * np.sign((side * P[:, 0]).sum())
+    if stage > 8:
+        P = to_art(P, F, warm, whead, whand, wfoot, M, deg, side)
+        for _ in range(2): P = plain_front(P, F, warm, whead)
+        P = plain_front(to_art(P, F, warm, whead, whand, wfoot, M, deg, side, True), F, warm, whead, .019)          # back to the silhouette, plain surface last
     P = hand_pose(P); P = smooth(P, M, deg, np.clip(whand * 1.6 - .5, 0, 1) * .8, 7, taubin=True)
     # exact mirror symmetry
     t = cKDTree(P * np.array([1, 1, 1])); d_, m_ = t.query(P * np.array([-1, 1, 1]))

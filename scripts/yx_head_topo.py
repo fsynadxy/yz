@@ -9,15 +9,15 @@ import numpy as np
 import yx_head_surface as H
 
 # ----------------------------------------------------------------- eye and mouth curves (mm)
-EYE_X = 37.0            # iris centre, lateral
-IRIS_R = 11.7
-IRIS_Z = 81.2
-PUPIL_Z = 79.2
-_k = 0.93
-_UP = [(-21.6, 72.9), (-20.6, 75.4), (-18.6, 77.9), (-15.6, 80.4), (-12.2, 82.4), (-8.4, 83.9), (-4.4, 84.8), (0.6, 85.2),
-       (6.0, 85.1), (11.2, 84.7), (15.5, 83.9), (19.4, 82.6), (22.2, 80.9), (23.1, 79.4)]
-_LO = [(23.1, 79.4), (22.3, 77.0), (20.4, 74.6), (17.6, 72.6), (13.6, 71.1), (9.4, 70.3), (5.2, 69.9), (0.8, 69.8),
-       (-4.8, 70.1), (-10.4, 70.7), (-15.0, 71.1), (-19.0, 71.4), (-21.6, 72.9)]
+EYE_X = 35.8            # iris centre, lateral
+IRIS_R = 11.4
+IRIS_Z = 81.3
+PUPIL_Z = 79.4
+_k = 1.0
+_UP = [(-18.6, 74.9), (-17.9, 76.8), (-16.2, 79.0), (-13.4, 81.3), (-10.0, 83.3), (-6.2, 84.8), (-2.0, 85.6), (2.2, 85.75),
+       (6.4, 85.2), (10.4, 84.1), (13.9, 82.5), (16.7, 80.5), (18.5, 78.6), (19.2, 77.0)]                       # peak over the iris, then a long droop to the outer corner
+_LO = [(19.2, 77.0), (18.5, 75.2), (16.6, 73.4), (13.5, 71.8), (9.5, 70.7), (5.0, 70.1), (0.6, 69.95), (-4.2, 70.1),
+       (-8.8, 70.55), (-13.0, 71.3), (-16.2, 72.4), (-18.0, 73.6), (-18.6, 74.9)]
 
 
 def _resample(P, n):
@@ -87,6 +87,22 @@ def side_to_param(y, z):
     d, i = cKDTree(G[:, 1:]).query(np.stack([y, z], 1), k=4)
     w = 1 / np.maximum(d, 1e-6); w /= w.sum(1, keepdims=True)
     return (PP.ravel()[i] * w).sum(1), (TT.ravel()[i] * w).sum(1)
+
+
+def split_local(V, F, kind, aux, x, z0, z1):
+    """Splits the quads inside a front view box into four; their neighbours only receive the extra edge points."""
+    P = H.surface(V[:, 0], V[:, 1]); ok = (np.abs(P[:, 0]) < x) & (P[:, 2] > z0) & (P[:, 2] < z1) & (P[:, 1] < -55); sel = [len(f) == 4 and ok[f].all() for f in F]; V2, k2, a2, em = [tuple(v) for v in V], list(kind), list(aux), {}
+    def new(p, k): V2.append(tuple(p)); k2.append(k); a2.append(0.0); return len(V2) - 1
+    for f, s in zip(F, sel):
+        for i in range(4 if s else 0):
+            a, b = f[i], f[(i + 1) % 4]; e = (min(a, b), max(a, b))
+            if e not in em: em[e] = new((V[a] + V[b]) / 2, 1 if V[a][0] == 0 == V[b][0] else 0)
+    out = []
+    for f, s in zip(F, sel):
+        n = len(f); m = [em.get((min(f[i], f[(i + 1) % n]), max(f[i], f[(i + 1) % n]))) for i in range(n)]
+        if s: c = new(V[f].mean(0), 0); out += [[f[i], m[i], c, m[i - 1]] for i in range(4)]
+        else: out.append([v for i in range(n) for v in ((f[i], m[i]) if m[i] is not None else (f[i],))])
+    return np.array(V2, float), out, np.array(k2), np.array(a2)
 
 
 def build(levels=1, relax=260, verbose=False):
@@ -305,6 +321,8 @@ def build(levels=1, relax=260, verbose=False):
                  "ear": [sub(L, True) for L in loops["ear"]]}
         V = np.array(V2, float); kind = np.array(k2); aux = np.array(a2); side = np.array(s2); F = F2
         V = relax_mesh(V, F, kind, aux, side, 40, 0.35) if lv == 0 else constrain(V, kind, aux)
+    if levels > 1:                           # the bridge and the tip of the nose turn within a few millimetres: two local splits keep the contour line round
+        for x_, z0, z1 in ((15, 42, 74), (7.5, 52, 71)): V, F, kind, aux = split_local(V, F, kind, aux, x_, z0, z1)
     P = H.surface(V[:, 0], V[:, 1])
     F = [f[::-1] for f in F]                 # outward normals
     return dict(param=V, co=P, faces=F, kind=kind, aux=aux, loops=loops,

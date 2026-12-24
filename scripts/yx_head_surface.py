@@ -7,7 +7,7 @@ Everything is measured from F01 (front, 0.5006 mm/px, centre x=317.5, chin y=443
 and F03 (side, y=0 at x=285, chin y=1042).
 """
 import numpy as np
-from scipy.interpolate import CubicSpline
+from scipy.interpolate import CubicSpline, PchipInterpolator
 
 # columns: "phi" labels, 0 = face centre, 180 = nape centre
 PHI = np.array([0, 12, 26, 43, 61, 81, 92, 108, 130, 152, 180], float)
@@ -56,7 +56,28 @@ RINGS = [
     ("neck3", _ell(-20.0, 8, 37.0, 28.8, -46, 2.05, 2.1, 3.0)),
 ]
 RNAME = [r[0] for r in RINGS]
-RP = np.array([r[1] for r in RINGS], float)          # (rows, cols, 3)
+RP0 = np.array([r[1] for r in RINGS], float)         # (rows, cols, 3) as traced on F01 (front contour) and F03 (profile)
+
+# --- front-side planes ----------------------------------------------------------------
+# F01 and F03 fix the width and the profile, not what lies between.  F02 (pose solved from eyes, nose, mouth, chin: yaw 35.9 deg, roll 12.2 deg)
+# shows that the plane from the cheek bone to the outer eye corner is fuller than an ellipse: the cross-section turns the corner later.
+# FILL = gain (mm) of every ring in the direction of the far contour of F02; the front contour and the profile stay as traced.
+FAR = np.array([np.cos(np.radians(35.9)), np.sin(np.radians(35.9))])
+FILL = dict(f3=2.2, f2=3.8, f1=4.3, brow=5.8, eye=3.6, cheek=2.1, mouth=6.0)          # solved: front contour within 1 mm of F01, far contour 1 - 2 mm inside of F02
+
+
+def _super(gain, W, D, S0):
+    """exponents of the super-ellipse (half axes W, D) whose support towards F02 is S0 and S0 + gain"""
+    f = lambda n: ((W * FAR[0]) ** (n / (n - 1)) + (D * FAR[1]) ** (n / (n - 1))) ** ((n - 1) / n); g = np.linspace(1.35, 9, 1500); v = np.array([f(n) for n in g]); return np.interp(S0, v, g), np.interp(S0 + gain, v, g)
+
+
+def fill(P, gain):
+    """One ring with a later turning corner between front and side."""
+    P = P.copy(); d = np.linspace(0, 92, 400); q = CubicSpline(np.r_[-PHI[1:4][::-1], PHI], np.vstack([P[1:4][::-1] * [-1, 1, 1], P]))(d); W = P[:7, 0].max(); yc = P[6, 1]; D = yc - P[0, 1]; S0 = ((q[:, 0] * FAR[0]) + (yc - q[:, 1]) * FAR[1]).max(); n0, n1 = _super(gain, W, D, S0)
+    r = lambda c, s, n: (np.abs(c / W) ** n + np.abs(s / D) ** n) ** (-1 / n)
+    for k in range(1, 6): X, Y = P[k, 0], yc - P[k, 1]; l = np.hypot(X, Y); c, s = X / l, Y / l; m = r(c, s, n1) / r(c, s, n0); P[k, 0] = min(X * m, W * (1 - .0009 * (92 - PHI[k]))); P[k, 1] = yc - Y * m
+    return P
+
 
 # --- spline network -------------------------------------------------------------------
 # columns: even/odd symmetry at phi = 0 and 180
@@ -67,14 +88,15 @@ def _ext(a, sign):
     return np.concatenate([sign * a[:, 1:4][:, ::-1], a, sign * a[:, -4:-1][:, ::-1]], axis=1)
 
 
-_cx = CubicSpline(_phi_ext, _ext(RP[:, :, 0], -1), axis=1)
-_cy = CubicSpline(_phi_ext, _ext(RP[:, :, 1], 1), axis=1)
-_cz = CubicSpline(_phi_ext, _ext(RP[:, :, 2], 1), axis=1)
+def setup(gains=FILL):
+    global RP, _cx, _cy, _cz, TK, ROW
+    RP = np.array([fill(p, gains[n]) if gains.get(n) else p for n, p in zip(RNAME, RP0)])
+    _cx = CubicSpline(_phi_ext, _ext(RP[:, :, 0], -1), axis=1); _cy = CubicSpline(_phi_ext, _ext(RP[:, :, 1], 1), axis=1); _cz = CubicSpline(_phi_ext, _ext(RP[:, :, 2], 1), axis=1)
+    # rows: common knot vector from the mean chord length of the traced rings
+    _ch = np.sqrt(np.linalg.norm(np.diff(RP0, axis=0), axis=2)).mean(axis=1); TK = np.concatenate([[0], np.cumsum(_ch)]); TK = TK / TK[-1]; ROW = dict(zip(RNAME, TK))
 
-# rows: common knot vector from the mean chord length of the rings
-_ch = np.sqrt(np.linalg.norm(np.diff(RP, axis=0), axis=2)).mean(axis=1)
-TK = np.concatenate([[0], np.cumsum(_ch)]); TK = TK / TK[-1]
-ROW = dict(zip(RNAME, TK))
+
+setup()
 
 
 def base_surface(phi, t):
@@ -117,11 +139,14 @@ def _bump(q, k=2.0):
     return np.where(q < 1, (1 - np.minimum(q, 1) ** k) ** 2, 0.0)
 
 
-def features(p, nose=.84, lips=.92, socket=1.0):
+_prof = PchipInterpolator(PROFILE[::-1, 0], PROFILE[::-1, 1])
+
+
+def features(p, nose=.94, lips=.95, socket=1.0):
     """Add nose, lips and eye sockets to base points p (mm)."""
     x, y, z = p[:, 0], p[:, 1], p[:, 2]
     front = np.clip((-y - 20) / 25, 0, 1)
-    prof = np.interp(z, PROFILE[::-1, 0], PROFILE[::-1, 1])
+    prof = _prof(np.clip(z, PROFILE[-1, 0], PROFILE[0, 0]))
     base = np.interp(z, _bz, _by)
     d = np.where((z < 110) & (z > 8), prof - base, 0.0)
     # vertical split: nose above the philtrum, mouth mound below

@@ -322,7 +322,7 @@ def clear_front(P, gap):
 def front_path(pts, lift, n, hug=None, gap=3.5):
     """Front view pixels -> points on the fringe surface (mm); hug: from this share on the strand settles on the cheek."""
     q = spline(HX(pts), 200); L = np.linspace(0, 1, 200); t = tspace(n); x, z = np.interp(t, L, q[:, 0]), np.interp(t, L, q[:, 1]); N = front_normal(x, z); p = np.stack([x, front_env(x, z), z], 1) + N * (lift * np.clip((206 - z) / 28, 0, 1))[:, None]
-    if hug is not None: k = smoothstep(hug, .96, t); p[:, 1] = p[:, 1] * (1 - k) + (face_y(p[:, 0], p[:, 2]) - gap) * k
+    if hug is not None: k = smoothstep(hug, max(hug + .42, .80), t); p[:, 1] = p[:, 1] * (1 - k) + (face_y(p[:, 0], p[:, 2]) - gap) * k
     return p, N, t
 
 
@@ -333,19 +333,22 @@ def build_fringe():
         P = W2(p); L3 = arclen(P); W = w * .2929e-3 * needle(t if hug is None else L3 / L3[-1], root, .30, tip, k)        # hugging strands taper over their real length, the front view foreshortens the hook
         if hug is not None: P, N = clear_head(P, N, gap * 1e-3); nv = unit(nv + N * .5)
         else: P = clear_front(P, .0030 + .0005 * max(lift, 0))
-        strand(G, P, N, W, T=np.minimum(W * .22, .0030), sec=sec, ao=ao, tint=tint, hl=highlight(p, r.uniform(-7, 7)) * hl, nvol=nv, twist=np.radians(tw) * smoothstep(.45, 1, t)); return p
+        th = np.minimum(W * .22, .0030) * (1 if hug is None else np.interp(t, [hug, .80], [1, .42]))                     # flat where it lies on the cheek
+        strand(G, P, N, W, T=th, sec=sec, ao=ao, tint=tint, hl=highlight(p, r.uniform(-7, 7)) * hl, nvol=nv, twist=np.radians(tw) * smoothstep(.45, 1, t)); return p
     for pts, w, lift, tip in UNDER: blade(H, pts, w, lift, tip, tint=.050, rootao=.55, sec="wide", root=.42, k=1.0)
     for i, (pts, w, lift, tip) in enumerate(BLADES):
         d = np.sign(pts[-1][0] - pts[-3][0]); blade(H, pts, w * 1.10, lift, tip, tint=r.uniform(0, .030), tw=-12 * d, sec="wide" if w > 25 else "thin", k=1.3)
         if w > 22:                                                              # one finer blade leaves every big one
             q = np.array(pts, float); e = np.linspace(0, 1, len(q)) ** 1.4; q[:, 0] += e * d * -w * r.uniform(.35, .60); q[:, 1] -= e * r.uniform(6, 26); blade(H, q, w * r.uniform(.28, .38), lift + 1.2, .36, tint=r.uniform(0, .02), tw=-18 * d)
-    for i, (pts, w, lift, tip) in enumerate(SIDE): blade(S, pts, w * 1.04, lift, tip + .12, hug=.46, tint=r.uniform(0, .030), sec="wide" if w > 16 else "thin", gap=2.6 + lift * .6, k=1.05, tw=10 * np.sign(pts[-1][0] - pts[0][0]))
+    for i, (pts, w, lift, tip) in enumerate(SIDE): blade(S, pts, w * 1.04, lift, tip + .12, hug=.36, tint=r.uniform(0, .030), sec="wide" if w > 16 else "thin", gap=1.1 + lift * .42, k=1.05, tw=4 * np.sign(pts[-1][0] - pts[0][0]))
     for pts, w, lift, tip in VALLEY:                                            # deep strands between the whorl and the front edge of the crown
         for q in (pts, [(1266 - x, y) for x, y in pts]): blade(S, q, w, lift, tip, tint=.050 if w > 45 else .02, rootao=.42, sec="wide", root=.40, k=1.2, hl=.5)
     for sg in (-1, 1):
-        for i, (pts, w, tip) in enumerate(TEMPLE):
-            pts = [(1, -51, 204), (11, -57, 208.5 + .4 * i)] + pts; c = np.array(pts, float) + r.uniform(-1.5, 1.5, (len(pts), 3)) * np.linspace(0, 1, len(pts))[:, None]; P = spline(W2(c * np.array([sg, 1, 1])), 200); t = tspace(50); P = np.stack([np.interp(t, np.linspace(0, 1, 200), P[:, j]) for j in range(3)], 1); N = env_normal(to_mm(P)); P, N = clear_head(P, N, np.interp(t, [0, .5, 1], [.004, .004, .0024]) + .0009 * i)
-            strand(S, P, N, w * 1e-3 * needle(t, .30, .26, tip, 1.05), sec="wide" if w > 10 else "thin", ao=np.interp(t, [0, .10, .25, 1], [.55, .80, 1, 1]), tint=r.uniform(0, .03), hl=highlight(to_mm(P), r.uniform(-7, 7)), nvol=smooth_rows(unit(N * .6 + env_normal(to_mm(P)) * .4), 5), twist=np.radians(-12 * sg) * smoothstep(.4, 1, t))
+        for i, (pts, w, tip) in enumerate(TEMPLE):                              # each lock is a sheaf of slim strands with long points, so that it stays light from the far side too
+            base = np.array([(1, -51, 204), (11, -57, 208.5 + .4 * i)] + pts, float); u_ = np.linspace(0, 1, len(base))
+            for j, (o_, fw, cut) in enumerate(((-.36, .46, 1.0), (.02, .44, .95), (.40, .40, .89), (.04, 1.0, .56)) if w > 10 else ((0, .9, .97),)):            # the last one is a short broad under layer: closes the valley above the temple
+                c = base + r.uniform(-1.2, 1.2, (len(base), 3)) * u_[:, None]; c[:, 1] += o_ * w * np.interp(u_, [0, .3, .75, 1], [.25, 1, .85, .45]); P = spline(W2(c * np.array([sg, 1, 1])), 240)[:int(240 * cut * r.uniform(.96, 1))]; t = tspace(50); P = np.stack([np.interp(t, np.linspace(0, 1, len(P)), P[:, k]) for k in range(3)], 1); N = env_normal(to_mm(P)); P, N = clear_head(P, N, np.interp(t, [0, .5, 1], [.0036, .0032, .0014]) + .0007 * i + .0003 * j * (j < 3)); P = P - N * (.0016 if j == 3 else 0) * np.interp(t, [0, .2, 1], [0, 1, 1])[:, None]
+                strand(S, P, N, w * fw * 1e-3 * needle(t, .30, .26, .46 if j < 3 else .62, 1.15), sec="thin" if j < 3 else "wide", ao=np.interp(t, [0, .10, .25, 1], [.55, .80, 1, 1]), tint=r.uniform(0, .03), hl=highlight(to_mm(P), r.uniform(-7, 7)), nvol=smooth_rows(unit(N * .6 + env_normal(to_mm(P)) * .4), 5), twist=np.radians(-8 * sg) * smoothstep(.4, 1, t))
     for pts, w, lift, tip in WISP: blade(S, pts, w, lift, tip, hug=.0, gap=2.0 + lift * .4, rootao=1.0, n=26, root=.3, hl=0)
     tr = BVHTree.FromPolygons([tuple(v) for v in np.vstack(H.V + S.V)], H.F + [tuple(i + H.n for i in f) for f in S.F])
     for pts, w in ACCENT:                                                       # light single ribbons that lie on top of everything
@@ -457,14 +460,14 @@ def build_locks(mantle=None):
 
 # ------------------------------------------------------------------ L06 : the arc on top, cap below everything
 def build_arc(tree=None):
-    H = Hair(); P = np.array([(-3, -50, 204), (-13, -59, 221), (-22.5, -64, 243), (-18.5, -60, 260.5), (-4, -51, 267.5), (14.5, -42, 265.5), (33, -34, 253), (47, -30, 234.5), (55, -35, 216), (56, -47, 202), (51, -58, 193.5), (41, -64, 191)]); p = spline(P, 72); t = np.linspace(0, 1, 72)
+    H = Hair(); P = np.array([(-3, -50, 204), (-13, -59, 221), (-22.5, -64, 243), (-18.5, -60, 260.5), (-4, -51, 267.5), (14.5, -42, 265.5), (33, -34, 253), (47, -30, 234.5), (55, -35, 216), (56, -47, 202), (51, -58, 193.5), (41, -64, 191)]); g_ = np.array([1.22, 1, 1.20]); P = P[0] + (P - P[0]) * g_; c_ = P[0] + (np.array([14, -47, 232.0]) - P[0]) * g_; p = spline(P, 72); t = np.linspace(0, 1, 72)
     if tree is not None:                                                        # the end of the loop rests on the crown
         w = W2(p)
         for i in range(41, 72):
             h = tree.ray_cast(Vector((w[i, 0], -1, w[i, 2])), Vector((0, 1, 0)))
             if h[0] is not None: p[i, 1] = min(p[i, 1], h[0].y * 1e3 - 4.0)
         for _ in range(14): p[1:-1, 1] = .5 * p[1:-1, 1] + .25 * (p[:-2, 1] + p[2:, 1])
-    N = unit(p - np.array([14, -47, 232.0])); W = np.interp(t, [0, .06, .22, .40, .62, .80, 1], [.0020, .0038, .0072, .0056, .0078, .0052, .0001]); tw = np.radians(np.interp(t, [0, .20, .42, .60, .85, 1], [10, 58, 22, 48, 18, 30]))
+    N = unit(p - c_); W = np.interp(t, [0, .06, .22, .40, .62, .80, 1], [.0020, .0038, .0072, .0056, .0078, .0052, .0001]); tw = np.radians(np.interp(t, [0, .20, .42, .60, .85, 1], [10, 58, 22, 48, 18, 30]))
     strand(H, W2(p), N, W, T=np.minimum(W * .16, .0011), twist=tw, hl=np.interp(t, [0, .30, .42, .55, 1], [0, .1, .9, .2, 0]), vol=.3, root=.4); q = p + np.array([1.6, -1.0, 1.4]) * np.sin(t * np.pi)[:, None]; e = 66; strand(H, W2(q[:e]), N[:e], W[:e] * .22, root=.4)
     for s, a, z in ((-1, 26, 10), (1, 24, 9), (-1, 15, 13), (1, 14, 12)):        # small tuft at the whorl
         g = spline(np.array([(0, -51, 204), (s * a * .5, -57, 205 + z), (s * a, -63, 201 + z * .3), (s * a * 1.35, -71, 186)]), 18); strand(H, W2(g), env_normal(g), .0042 * needle(np.linspace(0, 1, 18), .4, .3, .4, 1.2), root=.3)

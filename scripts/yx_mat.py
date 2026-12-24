@@ -147,7 +147,7 @@ def open_ao(t):
 
 
 def toon(name, base="#FFFFFF", shade="#D8CFE2", deep="#B3A6C4", tex=None, alpha_tex=False, ao=True, ao_strength=.55, th=.46, soft=.10,
-         dth=.20, dsoft=.14, wash=0.0, rim=.15, rim_color="#FFFFFF", vcol=None, uv=None, tint=None, normal=None, back=None, blend=False, cull=False, tex_open=None):
+         dth=.20, dsoft=.14, wash=0.0, rim=.15, rim_color="#FFFFFF", vcol=None, uv=None, tint=None, normal=None, back=None, blend=False, cull=False, tex_open=None, bare=False):
     """Standard surface. tex: image name, multiplied by `tint`; back: colour/texture used on back faces."""
     m, t = new_mat(name); g = t.n("ShaderNodeGroup"); g.node_tree = toon_group(); al = None
     if tex:
@@ -170,17 +170,20 @@ def toon(name, base="#FFFFFF", shade="#D8CFE2", deep="#B3A6C4", tex=None, alpha_
     for k, v in (("AO Strength", ao_strength), ("Threshold", th), ("Softness", soft), ("Deep Threshold", dth), ("Deep Softness", dsoft), ("Wash", wash), ("Rim", rim)):
         g.inputs[k].default_value = v
     g.inputs["Rim Color"].default_value = srgb(rim_color)
-    t.l(normal or geo.outputs["Normal"], g.inputs["Normal"])
-    return finish(m, t, g.outputs["Color"], al, cull=cull, blend=blend)
+    t.l(normal or geo.outputs["Normal"], g.inputs["Normal"]); out = g.outputs["Color"]
+    if bare:                                                                                 # scene["yx_bare"] = 1: plain porcelain mannequin, shading and the drawing of the face stay as neutral grey
+        bw = t.n("ShaderNodeRGBToBW"); t.l(out, bw.inputs[0]); out = t.mix(t.attr("yx_bare", "VIEW_LAYER").outputs["Fac"], out, t.mix(1.0, bw.outputs[0], srgb("#F1ECF6"), "MULTIPLY"))
+    return finish(m, t, out, al, cull=cull, blend=blend)
 
 
-def flat(name, color="#FFFFFF", tex=None, alpha_tex=False, alpha=None, cull=False, blend=False, interp="Linear"):
+def flat(name, color="#FFFFFF", tex=None, alpha_tex=False, alpha=None, cull=False, blend=False, interp="Linear", bare=None):
     m, t = new_mat(name); al = alpha
     if tex:
         im = t.n("ShaderNodeTexImage", interpolation=interp, extension="EXTEND"); im.image = image(tex); col = im.outputs[0]
         if alpha_tex: al = im.outputs[1]
     else:
         c = t.n("ShaderNodeRGB"); c.outputs[0].default_value = srgb(color); col = c.outputs[0]
+    if bare: col = t.mix(t.attr("yx_bare", "VIEW_LAYER").outputs["Fac"], col, srgb(bare))
     return finish(m, t, col, al, cull=cull, blend=blend)
 
 
@@ -197,7 +200,7 @@ def hair_mat(name="YX_M_Hair"):
 
 
 def outline_mat(name, color):
-    return flat(name, color, cull=True)
+    return flat(name, color, cull=True, bare="#8B8694" if name.endswith("_Skin") else None)
 
 
 def no_outline(name="YX_M_Outline_None"):
@@ -232,13 +235,13 @@ def matcap(name, tex, tint="#FFFFFF", ao=False, rim=0.0):
 
 
 def scene_light(v=(-0.38, -0.80, 0.62)):
-    s = bpy.context.scene; s["yx_open"] = s.get("yx_open", 0.0); s["yx_light"] = [float(x) for x in Vector(v).normalized()]
+    s = bpy.context.scene; s["yx_open"] = s.get("yx_open", 0.0); s["yx_bare"] = s.get("yx_bare", 0.0); s["yx_light"] = [float(x) for x in Vector(v).normalized()]
 
 
 def build_face_mats():
     scene_light()
     M = {}
-    M["skin"] = toon("YX_M_Skin_Head", tex="T_YX_Skin_Head.png", tex_open="T_YX_Skin_Head_base.png", shade="#EADDE6", deep="#D8C6D4", th=.33, soft=.13, dth=.13, ao_strength=.35, rim=.10, rim_color="#FFF6F6")
+    M["skin"] = toon("YX_M_Skin_Head", tex="T_YX_Skin_Head.png", tex_open="T_YX_Skin_Head_base.png", bare=True, shade="#EADDE6", deep="#D8C6D4", th=.33, soft=.13, dth=.13, ao_strength=.35, rim=.10, rim_color="#FFF6F6")
     M["mouth"] = toon("YX_M_MouthInside", tex="T_YX_Skin_Head.png", shade="#D9A5AE", deep="#B98088", ao=False, rim=0)
     M["white"] = flat("YX_M_EyeWhite", tex="T_YX_EyeWhite.png")
     M["iris"] = flat("YX_M_Iris", tex="T_YX_Iris.png")

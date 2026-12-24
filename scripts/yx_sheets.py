@@ -79,7 +79,7 @@ def s2():
 
 
 def s3():
-    save(sheet(3, "头部对照  H01", "左为原画 H01，右为模型。五官位置与刘海发束按 H01 描点，脸型整体加宽、脸颊加饱满、眼睛加高，保证立体后各角度都不显窄。服装统一采用 A01。", [[(ref("p-015-006"), "原画 H01"), (view("CAM_H01_Face"), "模型")]], 1800), "03_头部对照_H01")
+    save(sheet(3, "头部对照  H01", "左为原画 H01，右为模型。脸型轮廓按 F01 – F03 三个角度对齐，刘海发束按 H01 描点，眼睛按立体后的脸型定大小。服装统一采用 A01。", [[(ref("p-015-006", (0, -48, 1254, 1206)), "原画 H01"), (view("CAM_H01_Face"), "模型")]], 1800), "03_头部对照_H01")
 
 
 TOP = .055                                                                      # extra paper above the head pictures, share of their width
@@ -88,7 +88,7 @@ TOP = .055                                                                      
 def headroom(im): c = Image.new("RGB", (im.width, im.height + int(TOP * im.width)), (254, 254, 254)); c.paste(im, (0, c.height - im.height)); return c
 
 
-def aligned(n, yaw, P, at, w, cam=(392.5, 1540.0)):
+def aligned(n, yaw, P, at, w, cam=(420.5, 1554.0)):
     """Head render cropped to w mm so that the point P (head-local mm) lands where the art has it (at = share of the picture)."""
     im = view(n).convert("RGBA"); k = im.width / cam[0]; a = np.radians(yaw); x = (P[0] * np.cos(a) + P[1] * np.sin(a) + cam[0] / 2) * k; y = (cam[1] + cam[0] / 2 - P[2] - 1460.7) * k; W = w * k
     return im.crop([int(round(v)) for v in (x - at[0] * W, y - (at[1] + TOP) * W, x + (1 - at[0]) * W, y + (1 - at[1]) * W)])
@@ -96,24 +96,27 @@ def aligned(n, yaw, P, at, w, cam=(392.5, 1540.0)):
 
 def s4():
     a = ref("p-016-007"); W2 = a.width // 2; b = ref("p-019-010"); M, T = (0, -84.5, 29), (0, -94.1, 49)          # mouth, tip of the nose
-    save(sheet(4, "头部转面对照", "上排原画，下排模型。3/4 机位由原画五官位置反解（左 32°、右 40°），按口部与鼻尖对齐，同一比例。模型脸部比原画略宽，头部保持端正。", [[(headroom(a.crop((0, 0, W2, a.height))), "原画 H02"), (headroom(a.crop((W2, 0, a.width, a.height))), "原画 H03"), (headroom(b.crop((W2, 0, b.width, b.height))), "原画 H06")],
+    save(sheet(4, "头部转面对照", "上排原画，下排模型。3/4 机位由原画五官位置反解（左 32°、右 40°），按口部与鼻尖对齐，同一比例。原画头部略有歪头，模型保持端正。", [[(headroom(a.crop((0, 0, W2, a.height))), "原画 H02"), (headroom(a.crop((W2, 0, a.width, a.height))), "原画 H03"), (headroom(b.crop((W2, 0, b.width, b.height))), "原画 H06")],
         [(aligned("CAM_H02_Face34", 32, M, (.420, .632), 391.4), "模型 3/4 左"), (aligned("CAM_H03_FaceLeft", 90, T, (.259, .560), 392.5), "模型 左侧"), (aligned("CAM_H06_Face34R", -40, M, (.667, .647), 358.8), "模型 3/4 右")]], 1100), "04_头部转面对照")
 
 
 def s5():
-    e = ref("p-015-006", (380, 560, 886, 738)); m = view("eyes"); save(sheet(5, "眉眼对照", "上为原画 H01 局部放大，下为模型同位置。虹膜颜色按 H01 眼内取样；眼睛按新的脸型略微加宽加高。", [[(e, "原画 H01 局部")], [(m, "模型")]], [900, 900]), "05_眉眼对照")
+    e = ref("p-015-006", (380, 560, 886, 738)); m = view("eyes"); save(sheet(5, "眉眼对照", "上为原画 H01 局部放大，下为模型同位置。虹膜颜色按 H01 眼内取样；眼睛比原画略大，按立体脸型的比例调整。", [[(e, "原画 H01 局部")], [(m, "模型")]], [900, 900]), "05_眉眼对照")
 
 
 def s6():
-    u = ref("p-046-037"); k = 1.733e-3; c = lambda cx: u.crop([int(v) for v in (cx - .31 / k, 1003 - 1.49 / k, cx + .31 / k, 1003 + .01 / k)]); save(sheet(6, "内层服装对照  U01 – U03", "移去宽袖、外摆和长发，核对翻领、双腰带、短裙与中筒靴的剪裁。", [[(c(290), "原画 U01 正面"), (view("inner_front"), "模型 正面"), (c(758), "原画 U02 右侧"), (view("inner_right"), "模型 右侧"), (c(1247), "原画 U03 背面"), (view("inner_back"), "模型 背面")]], 1500), "06_内层服装对照_U01-U03")
+    from PIL import ImageFilter; u = ref("p-046-037"); k = 1.729e-3; c = lambda cx: u.crop([int(round(v)) for v in (cx - .31 / k, 1005 - 1.49 / k, cx + .31 / k, 1005 + .01 / k)]); A = [c(290.4), c(753), c(1246.5)]; M = [view(n) for n in ("inner_front", "inner_right", "inner_back")]; O = []
+    for a, m in zip(A, M):
+        m = paper(m).resize((620, 1500), Image.LANCZOS); g = np.array(m.convert("L").filter(ImageFilter.GaussianBlur(1.1))).astype(float); e = np.hypot(np.gradient(g, axis=0), np.gradient(g, axis=1)) > 9; q = np.array(a.resize((620, 1500), Image.LANCZOS)).astype(float); q[e] = q[e] * .25 + np.array([225, 20, 60]) * .75; O.append(Image.fromarray(q.astype(np.uint8)))
+    N = ("U01 正面", "U02 右侧", "U03 背面"); save(sheet(6, "内层服装与身体对齐  U01 – U03", "移去宽袖、外摆和长发，同一比例。下排红线是模型轮廓：肩、胸、腰、裙摆、腿和靴逐段对齐；手臂外展较大，是为了配合 A01 的宽袖。", [[(a, "原画 " + n) for a, n in zip(A, N)] + [(m, "模型 " + n) for m, n in zip(M, N)], [(o, "叠图 " + n) for o, n in zip(O, N)]], [1500, 1700]), "06_内层服装对照_U01-U03")
 
 
 def s7():
     m = Image.open(REF + "mannequin.png").convert("RGB"); mm = 2.183e-3; H = 1500; zt, zb = 1.77, -.03; cell = []
     for cx, n, t in ((385.25, "clay_front", "正面"), (914.0, "clay_side", "左侧"), (1508.2, "clay_back", "背面")):
         y0, y1 = 792 - (zt - .065) / mm, 792 - (zb - .065) / mm; box = [int(round(v)) for v in (cx - .31 / mm, y0, cx + .31 / mm, y1)]; c = Image.new("RGB", (box[2] - box[0], box[3] - box[1]), (253, 252, 253)); q = m.crop((max(box[0], 0), max(box[1], 0), min(box[2], m.width), min(box[3], m.height))); c.paste(q, (max(-box[0], 0), max(-box[1], 0))); c = c.resize((int(H * c.width / c.height), H), Image.LANCZOS); v = view(n).resize(c.size, Image.LANCZOS); cl = paper(v)
-        a = np.array(cl); e = edge(silhouette(c), 1); a[e] = (201, 96, 120); cell += [(c, "人模参考 " + t), (Image.fromarray(a), "模型素体 " + t + " · 红线为参考轮廓")]
-    save(sheet(7, "人体比例对照", "左为提供的人模参考，右为模型素体（穿贴身打底）。腰部以下正、侧轮廓相差不超过 4 毫米；头部按 F 页，手臂按 A01，脚为高跟站姿并收进靴内。", [cell], H), "07_人体比例对照")
+        a = np.array(cl); e = edge(silhouette(c), 1); a[e] = (201, 96, 120); cell += [(c, "人模参考 " + t), (Image.fromarray(a), "模型裸模 " + t + " · 红线为参考轮廓")]
+    save(sheet(7, "人体比例对照", "左为提供的人模参考，右为模型裸模，不带任何衣物饰品，无细节光面。红线是人模轮廓：以它为基础，再按 U01 – U03 和 A01 收腰、收臀、收小腿、抬肩线。头部按 F 页，脚为高跟站姿。", [cell], H), "07_人体比例对照")
 
 
 def s8():
@@ -125,17 +128,20 @@ def s9():
 
 
 def s10():
-    w = Image.open(os.environ.get("YX_WEB", R + "/_work/web.png")).convert("RGB"); save(sheet(10, "实时版核对", "三角面 287,096，按衣物分成 15 个网格，可逐件开关；glTF 官方校验 0 错误 0 警告。左：GLB 在浏览器 three.js 中的实际画面（无描边、无灯光）。右：Blender 母版。", [[(w, "实时版 GLB · three.js"), (view("CAM_KV_Portrait"), "母版 · Blender")]], 1300), "10_实时版核对")
+    w = Image.open(os.environ.get("YX_WEB", R + "/_work/web.png")).convert("RGB"); save(sheet(10, "实时版核对", "三角面 292,108，按衣物分成 15 个网格，可逐件开关；glTF 官方校验 0 错误 0 警告。左：GLB 在浏览器 three.js 中的实际画面（无描边、无灯光）。右：Blender 母版。", [[(w, "实时版 GLB · three.js"), (view("CAM_KV_Portrait"), "母版 · Blender")]], 1300), "10_实时版核对")
 
 
 def s11():
-    A = ref("p-040-031"); f = [(A.crop((0, 0, 627, 627)), "原画 F01"), (A.crop((627, 0, 1254, 627)), "原画 F02"), (A.crop((0, 627, 627, 1254)), "原画 F03")]
-    save(sheet(11, "裸头对照  F01 – F03", "去掉全部头发和饰品的脸。模型在同一比例下略微加宽脸型；耳朵按 F03 重新雕刻，发际线与头皮发丝为贴图。", [f, [(view(f"bare_{y}"), t) for y, t in ((0, "模型 正面"), (32, "模型 3/4"), (90, "模型 左侧"))]], 1100), "11_裸头对照_F01-F03")
+    from PIL import ImageFilter; import numpy as np; A = ref("p-040-031"); S = 1100; k = S / 627; q = .0657 / .3139 * S; art = [A.crop(b).resize((S, S), Image.LANCZOS) for b in ((0, 0, 627, 627), (627, 0, 1254, 627), (0, 627, 627, 1254))]
+    def at(n, dx, dy): o = Image.new("RGB", (S, S), (255, 255, 255)); o.paste(paper(view(n)).resize((S, S), Image.LANCZOS), (int(round(dx)), int(round(dy)))); return o
+    m = [at("bare_0", 317.5 * k - S / 2, 443 * k - S / 2 - q), at("bare_f02", 0, 0), at("bare_90", 285 * k - S / 2, 415 * k - S / 2 - q)]; o = []
+    for a, b in zip(art, m): g = np.array(b.convert("L").filter(ImageFilter.GaussianBlur(1.3))).astype(float); e = np.hypot(np.gradient(g, axis=0), np.gradient(g, axis=1)) > 7; c = np.array(a).astype(float); c[e] = c[e] * .2 + np.array([225, 20, 60]) * .8; o.append(Image.fromarray(c.astype(np.uint8)))
+    N = ("F01 正面", "F02 3/4", "F03 侧面"); save(sheet(11, "脸型对齐  F01 – F03", "去掉全部头发和饰品，同一比例、同一机位。F02 的机位由五官位置反解。下排红线是模型轮廓，叠在原画上。", [[(i, "原画 " + n) for i, n in zip(art, N)], [(i, "模型 " + n) for i, n in zip(m, N)], [(i, "叠图 " + n) for i, n in zip(o, N)]], 1000), "11_脸型对齐_F01-F03")
 
 
 def s12():
-    N = ["素体与贴身打底", "加 衣身", "加 短裙与衬裙", "加 双腰带与蝴蝶结", "加 翻领与胸饰", "加 宽袖", "加 外摆与垂片", "加 中筒靴", "加 颈带与十字", "加 头发", "加 发饰，完成"]
-    save(sheet(12, "从素体开始逐件穿着", "同一个文件里依次打开各部件集合。素体在衣服下面是完整的，每一步去掉了其余部件留下的阴影。", [[(view(f"step_{i + 1:02d}"), t) for i, t in enumerate(N[:6])], [(view(f"step_{i + 7:02d}"), t) for i, t in enumerate(N[6:])]], 1300), "12_逐件穿着")
+    N = ["裸模，不带任何衣物饰品", "加 贴身打底", "加 衣身", "加 短裙与衬裙", "加 双腰带与蝴蝶结", "加 翻领与胸饰", "加 宽袖", "加 外摆与垂片", "加 中筒靴", "加 颈带与十字", "加 头发", "加 发饰，完成"]
+    save(sheet(12, "从裸模开始逐件穿着", "同一个文件里依次打开各部件集合。裸模在衣服下面是完整的，每一步都去掉了其余部件留下的阴影。", [[(view(f"step_{i:02d}"), t) for i, t in enumerate(N[:6])], [(view(f"step_{i + 6:02d}"), t) for i, t in enumerate(N[6:])]], 1300), "12_逐件穿着")
 
 
 def s13():

@@ -78,7 +78,7 @@ def run(parts):
         me.polygons.foreach_set("material_index", np.where(np.asarray(mi) == 1, 4, np.where(info["quiet"], 1, 0)).astype(np.int32)); set_attr(me, "AO", np.ones(len(me.vertices))); MT.add_outline(o, F["ol_skin"], .00045, vgroup="OL"); tick("head")
     if "body" in parts:
         import yx_body, yx_build_body; importlib.reload(yx_body); importlib.reload(yx_build_body); purge("YX_Body"); o = yx_build_body.build()
-        m = MT.toon("YX_M_Skin_Body", base="#FFFFFF", shade="#EADDE6", deep="#D8C6D4", th=.34, soft=.13, dth=.13, ao_strength=.40, rim=.10, rim_color="#FFF6F6", tex_open="T_YX_Skin_Body_base.png", vcol=None if os.path.exists(MT.TEX + "/T_YX_Skin_Body.png") else "Col", tex="T_YX_Skin_Body.png" if os.path.exists(MT.TEX + "/T_YX_Skin_Body.png") else None); o.data.materials.append(m); MT.add_outline(o, M["ol_skin"], .0006); tick("body")
+        m = MT.toon("YX_M_Skin_Body", base="#FFFFFF", shade="#EADDE6", deep="#D8C6D4", th=.34, soft=.13, dth=.13, ao_strength=.40, rim=.10, rim_color="#FFF6F6", tex_open="T_YX_Skin_Body_base.png", bare=True, vcol=None if os.path.exists(MT.TEX + "/T_YX_Skin_Body.png") else "Col", tex="T_YX_Skin_Body.png" if os.path.exists(MT.TEX + "/T_YX_Skin_Body.png") else None); o.data.materials.append(m); MT.add_outline(o, M["ol_skin"], .0006); tick("body")
     if "dress" in parts:
         import yx_dress as DR; importlib.reload(DR)
         for p in ("YX_Bodice", "YX_Belt", "YX_Skirt", "YX_Collar_", "YX_Sleeve", "YX_Train", "YX_Petti", "YX_Stream", "YX_Bow", "YX_Shorts", "YX_BaseSuit"): purge(p)
@@ -106,7 +106,7 @@ def run(parts):
             if im: im.reload()
         b = bpy.data.objects.get("YX_Body")
         if b and os.path.exists(MT.TEX + "/T_YX_Skin_Body.png"):
-            MT.toon("YX_M_Skin_Body", base="#FFFFFF", shade="#EADDE6", deep="#D8C6D4", th=.34, soft=.13, dth=.13, ao_strength=.40, rim=.10, rim_color="#FFF6F6", tex_open="T_YX_Skin_Body_base.png", tex="T_YX_Skin_Body.png")
+            MT.toon("YX_M_Skin_Body", base="#FFFFFF", shade="#EADDE6", deep="#D8C6D4", th=.34, soft=.13, dth=.13, ao_strength=.40, rim=.10, rim_color="#FFF6F6", tex_open="T_YX_Skin_Body_base.png", bare=True, tex="T_YX_Skin_Body.png")
         tick("ao")
     return M, log
 

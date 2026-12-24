@@ -87,10 +87,11 @@ if "body" in MODE:
             q = np.array(P, float); best = np.full((n, n), 9.0, np.float32); tt = np.zeros((n, n), np.float32); m = cov & ycond
             for i in range(len(q) - 1): A, D_ = q[i], q[i + 1] - q[i]; u = np.clip(((ax - A[0]) * D_[0] + (z - A[1]) * D_[1]) / (D_ @ D_), 0, 1); e = np.hypot(ax - A[0] - u * D_[0], z - A[1] - u * D_[1]); k_ = e < best; best = np.where(k_, e, best); tt = np.where(k_, (i + u) / (len(q) - 1), tt)
             a = np.clip(1 - best / (w * np.clip(np.minimum(tt, 1 - tt) * 5, .15, 1)), 0, 1) * m * o; return im * (1 - a[..., None] * (1 - np.array(c_)))
-        im = mark(im, [(.012, 1.3835), (.030, 1.3870), (.052, 1.3880), (.078, 1.3925)], .0010, (.84, .71, .77), .58, y < -.02); im = mark(im, [(.014, 1.3790), (.032, 1.3815), (.050, 1.3835)], .0048, (.945, .875, .905), .50, y < -.02)
+        im = mark(im, [(.012, 1.3850), (.030, 1.3910), (.052, 1.3965), (.078, 1.4045)], .0010, (.84, .71, .77), .58, y < -.02); im = mark(im, [(.014, 1.3800), (.032, 1.3850), (.050, 1.3905)], .0048, (.945, .875, .905), .50, y < -.02)
         im = mark(im, [(.022, .652), (.029, .640), (.040, .636), (.052, .641)], .0012, (.86, .74, .79), .55, y < -.06); im = mark(im, [(.024, .606), (.037, .598), (.051, .607)], .0010, (.88, .77, .82), .45, y < -.06); im = mark(im, [(.0105, 1.330), (.0100, 1.350)], .0009, (.88, .76, .81), .0, y < -.02)
         k = np.ones((3, 3), np.uint8); m = cov.astype(np.uint8)                                                                   # bleed past the island borders
         for _ in range(10): bl = cv2.blur(im.astype(np.float32) * m[..., None], (3, 3)); wt = cv2.blur(m.astype(np.float32), (3, 3)); g = (m == 0) & (wt > 0); im[g] = (bl / np.maximum(wt, 1e-6)[..., None])[g]; m = np.maximum(m, g.astype(np.uint8))
         im[m == 0] = [.975, .93, .942]; cv2.imwrite(path, (np.clip(im[..., ::-1], 0, 1) * 255 + .5).astype(np.uint8))
-    paint(lin * SHADE, TEX + "/T_YX_Skin_Body.png"); os.makedirs(TEX + "/src", exist_ok=True); paint(lin * 1.0, TEX + "/src/T_YX_Skin_Body_base.png")      # base: without the shadows of the outfit, for other costumes
+    g = np.exp(-((pos[..., 2] - .870) / .045) ** 2) * (pos[..., 2] < .95) * (np.abs(pos[..., 0]) < .178); band = 1 - g[..., None] * np.array([.055, .085, .055])                    # cool half tone under the skirt, only in the dressed skin
+    paint(lin * SHADE * band, TEX + "/T_YX_Skin_Body.png"); os.makedirs(TEX + "/src", exist_ok=True); paint(lin * 1.0, TEX + "/src/T_YX_Skin_Body_base.png")      # base: without the shadows of the outfit, for other costumes
     print("body %.1fs" % (time.time() - t0))
