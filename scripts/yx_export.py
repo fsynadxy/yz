@@ -18,7 +18,7 @@ PBR = {"Gold": ("#C6B49E", .60, .36, .16), "GoldBorder": ("#D6C8B4", .50, .40, .
 TEXS = {"Skin_Head": "T_YX_Skin_Head.png", "MouthInside": "T_YX_Skin_Head.png", "Skin_Body": "T_YX_Skin_Body.png", "EyeWhite": "T_YX_EyeWhite.png", "Iris": "T_YX_Iris.png", "Lash": "T_YX_Lash.png", "Hair": "T_YX_Hair_RT.png", "Petal": "T_YX_Petal.png",
         "ClothWhite": "T_YX_Cloth_White.png", "ClothBodice": "T_YX_Bodice.png", "ClothCollar": "T_YX_Collar.png", "ClothSkirt": "T_YX_Skirt.png", "ClothSleeve": "T_YX_Sleeve.png", "ClothTrain": "T_YX_Train.png", "Lining": "T_YX_Cloth_Dark.png", "Ribbon": "T_YX_Ribbon.png", "BootLeather": "T_YX_Boot.png"}
 from yx_parts import PARTS
-_SUB = {"Body": (("Head", ("Head",)), ("Face", ("Eye", "Iris", "Lash", "Brow", "Teeth", "Tongue")), ("Body", ("Body", "Under"))), "Hair": (("Hair_Front", ("Hair_L01", "Hair_L02", "Hair_L03", "Hair_L06")), ("Hair_Back", ("Hair_L04", "Hair_L05", "Hair_L08")))}
+_SUB = {"Body": (("Head", ("Head",)), ("Face", ("Eye", "Iris", "Lash", "Brow", "Teeth", "Tongue")), ("Body", ("Body", "Hand", "Under"))), "Hair": (("Hair_Front", ("Hair_L01", "Hair_L02", "Hair_L03", "Hair_L06")), ("Hair_Back", ("Hair_L04", "Hair_L05", "Hair_L08")))}
 GROUPS = {}                                                                     # one mesh per garment (yx_parts), so that every piece can be taken off at runtime
 for _k, _n, _pre in PARTS:
     for _g, _p in _SUB.get(_k, ((_k, tuple(q[3:] for q in _pre)),)): GROUPS[_g] = _p

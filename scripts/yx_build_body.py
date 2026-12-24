@@ -9,15 +9,15 @@ import yx_body as BD
 from yx_parts import suit_top
 
 
-def build():
-    P, F, I = BD.build(); V, F2, vs = BD.trimmed(P, F, I)
+def build(mats=None):
+    P, F, I = BD.build(); V, F2, vs = BD.trimmed(P, F, I); warm, whand = I["warm"][vs], I["whand"][vs]
     uv_all = BD.uvs(); luv = []; k = 0; keep = set(vs.tolist()); idx = {int(v): i for i, v in enumerate(vs)}
     fs = {tuple(f) for f in F2}
     for f in F:
         n = len(f)
         if all(i in idx for i in f) and tuple(idx[i] for i in f) in fs: luv.append(uv_all[k:k + n])
         k += n
-    luv = np.concatenate(luv)
+    import yx_hand; importlib.reload(yx_hand); hand = yx_hand.graft(V, F2, vs, luv, warm, whand); yx_hand.save(WORK + "/hand_cache.npz", hand); V, F2, vs, warm, whand = (hand[q] for q in ("V", "F", "vs", "warm", "whand")); luv = np.concatenate(hand["UV"])          # the modelled hands replace those of the base mesh
     o = mesh_obj("YX_Body", V, F2, uvs=luv, collection="YX_Body")
     me = o.data; assert len(luv) == len(me.loops), (len(luv), len(me.loops))
     x, y, z = V.T; ax = np.abs(x)
@@ -31,21 +31,20 @@ def build():
         blob((s * .038, -.10, .635), (.045, .06, .055), (.968, .885, .903), .50)      # knee
         blob((s * .110, -.02, 1.375), (.045, .05, .035), (.972, .902, .916), .45)     # shoulder
         blob((s * .150, .02, 1.150), (.04, .04, .04), (.957, .855, .878), .5)         # elbow
-        blob((s * .232, -.05, .875), (.045, .05, .035), (.960, .865, .885), .5)       # knuckles
-        blob((s * .240, -.055, .805), (.05, .05, .035), (.955, .840, .868), .65)      # finger tips
         blob((s * .040, -.060, 1.386), (.045, .03, .010), (.965, .905, .925), .30)    # clavicle shade
         blob((s * .012, -.045, 1.383), (.010, .02, .012), (.930, .840, .872), .45)
     gn = np.clip((z - 1.395) / .03, 0, 1); c = c * (1 - gn[:, None]) + c * np.array([1.002, .989, .993]) * gn[:, None]
     inner = np.exp(-((ax - .004) / .010) ** 2) * np.clip((.88 - z) / .05, 0, 1) * np.clip((z - .22) / .1, 0, 1); c *= 1 - inner[:, None] * np.array([.05, .085, .055])
-    # finger nails: soft pink, glossy edge
-    import json
-    ng = json.load(open(BD.HERE + "/data/mh_groups.json")); nail = np.isin(vs, ng["fingernails"])
-    c[nail] = np.array([.965, .835, .862])
+    # hands: tints of the hand model
+    for i, q in zip(hand["idx"], hand["col"]): c[i] = q
     srgb2lin = lambda a: np.where(a <= .04045, a / 12.92, ((a + .055) / 1.055) ** 2.4)
-    col[:, :3] = srgb2lin(np.clip(c, 0, 1)); col[:, 3] = 1 - I["warm"][vs]; set_attr(me, "Col", col)
+    col[:, :3] = srgb2lin(np.clip(c, 0, 1)); col[:, 3] = 1 - warm; set_attr(me, "Col", col)
     set_attr(me, "AO", np.ones(len(V)))
-    arm = I["warm"][vs]; np.savez_compressed(WORK + "/body_cache.npz", V=V, F=np.array([list(f) + [-1] * (4 - len(f)) for f in F2]), warm=arm, whand=I["whand"][vs], vs=vs)
-    return o
+    np.savez_compressed(WORK + "/body_cache.npz", V=V, F=np.array([list(f) + [-1] * (5 - len(f)) for f in F2]), warm=warm, whand=whand, vs=vs)
+    NV, NF, NM, k = [], [], [], 0                                                # finger nails: plates with a small painted light
+    for v, f, m, _ in hand["nails"]: NV.append(v); NF += [[i + k for i in q] for q in f]; NM += list(m); k += len(v)
+    n = mesh_obj("YX_HandNails", np.vstack(NV), NF, uvs=np.zeros((k, 2)), collection="YX_Body", mats=mats, mat_index=NM); set_attr(n.data, "AO", np.ones(k))
+    return o, n
 
 
 FOOT = ([-.14, -.10, -.06, -.01, .04, .09], [.7337, .7189, .6965, .8585, .9993, 1.0], [.1914, -.0021, -.2245, .0068, .0378, .0006], -.4964, .9149, -.445, -1.7907)          # depth knots; width; shift (cm); toes: drop (cm), height, forward (cm); instep forward (cm)
