@@ -190,7 +190,7 @@ def emit(H, X0, B, N, W, T, L, sec, ao, tint, hl, vol, root, nvol=None, twist=No
     if LOD > 1:
         sec += "2"; i = keep_rings(X0, len(X0) // 2 + 1); X0, B, N, W, T, L = X0[i], B[i], N[i], W[i], T[i], L[i]; ao, hl, nvol, twist = (v[i] if isinstance(v, np.ndarray) else v for v in (ao, hl, nvol, twist)); idx = i
     else: idx = np.arange(len(X0))
-    u, h, ang, up = SEC[sec]; n, m = len(X0), len(u); W = np.maximum(W, 1.2e-4); T = np.maximum(T, 6e-5)
+    u, h, ang, up = SEC[sec]; n, m = len(X0), len(u); W = np.maximum(W, 1.2e-4); T = np.maximum(np.minimum(T, W * .55), 6e-5)          # never thicker than wide: every end is a point
     if twist is not None: c, s = np.cos(twist)[:, None], np.sin(twist)[:, None]; N, B = N * c + B * s, B * c - N * s
     X = (X0[:, None] + B[:, None] * (u[None, :, None] * W[:, None, None] * .5) if shape is None else shape(u, W, idx)) + N[:, None] * (h[None, :, None] * T[:, None, None])
     a = np.radians(ang); g = N[:, None] * np.cos(a)[None, :, None] + B[:, None] * np.sin(a)[None, :, None]; nv = N if nvol is None else nvol; NV = unit(nv[:, None] * vol + g * (1 - vol)); NV[:, up:] = unit(g[:, up:])
@@ -499,7 +499,7 @@ def build_arc(tree=None):
             if h[0] is not None: p[i, 1] = min(p[i, 1], h[0].y * 1e3 - 4.0)
         for _ in range(14): p[1:-1, 1] = .5 * p[1:-1, 1] + .25 * (p[:-2, 1] + p[2:, 1])
     N = unit(p - c_); W = np.interp(t, [0, .06, .22, .40, .62, .80, 1], [.0020, .0038, .0072, .0056, .0078, .0052, .0001]); tw = np.radians(np.interp(t, [0, .20, .42, .60, .85, 1], [10, 58, 22, 48, 18, 30]))
-    strand(H, W2(p), N, W, T=np.minimum(W * .16, .0011), twist=tw, hl=np.interp(t, [0, .30, .42, .55, 1], [0, .1, .9, .2, 0]), vol=.3, root=.4); q = p + np.array([1.6, -1.0, 1.4]) * np.sin(t * np.pi)[:, None]; e = 66; strand(H, W2(q[:e]), N[:e], W[:e] * .22, root=.4)
+    strand(H, W2(p), N, W, T=np.minimum(W * .16, .0011), twist=tw, hl=np.interp(t, [0, .30, .42, .55, 1], [0, .1, .9, .2, 0]), vol=.3, root=.4); q = p + np.array([1.6, -1.0, 1.4]) * np.sin(t * np.pi)[:, None]; e = 66; strand(H, W2(q[:e]), N[:e], W[:e] * .22 * np.clip((e - 1 - np.arange(e)) / (.3 * e), 0, 1), root=.4)
     for s, a, z in ((-1, 26, 10), (1, 24, 9), (-1, 15, 13), (1, 14, 12)):        # small tuft at the whorl
         g = spline(np.array([(0, -51, 204), (s * a * .5, -57, 205 + z), (s * a, -63, 201 + z * .3), (s * a * 1.35, -71, 186)]), 18); strand(H, W2(g), env_normal(g), .0042 * needle(np.linspace(0, 1, 18), .4, .3, .4, 1.2), root=.3)
     return H
