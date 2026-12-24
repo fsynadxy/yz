@@ -25,39 +25,39 @@ def add(*d):
 FING = {}
 
 
-def fingers(S, close, straight):
-    """Relaxed hand: fingers together (0 - 1) and stretched (0 - 1); the modelled hand has them spread and bent."""
+def fingers(S, close, straight, open=0.0):
+    """Away from the relaxed pose of the modelled hand: fingers parallel (close), stretched at their two outer joints (straight), raised in line with the palm (open), 0 - 1 each."""
     if not FING:
         B = bpy.data.objects["YX_Rig"].data.bones; d = lambda n: (B[n].tail_local - B[n].head_local).normalized()
         for s in ("left", "right"):
             across = (B[s + "LittleProximal"].head_local - B[s + "IndexProximal"].head_local).normalized(); m = d(s + "MiddleProximal"); palm = m.cross(across).normalized()
             for F in ("Index", "Middle", "Ring", "Little"):
-                a, b, c = (d(f"{s}{F}{q}") for q in ("Proximal", "Intermediate", "Distal")); side = lambda v: v.dot(m.cross(palm).normalized()); fl = lambda v: (v - palm * v.dot(palm)).normalized(); FING[s, F, "Proximal"] = (0, fl(a).rotation_difference(fl(m)).to_exponential_map()); FING[s, F, "Intermediate"] = (1, b.rotation_difference(a).to_exponential_map()); FING[s, F, "Distal"] = (1, c.rotation_difference(b).to_exponential_map())
+                a, b, c = (d(f"{s}{F}{q}") for q in ("Proximal", "Intermediate", "Distal")); side = lambda v: v.dot(m.cross(palm).normalized()); fl = lambda v: (v - palm * v.dot(palm)).normalized(); FING[s, F, "Proximal"] = (0, fl(a).rotation_difference(fl(m)).to_exponential_map(), a.rotation_difference(d(s + "Hand")).to_exponential_map()); FING[s, F, "Intermediate"] = (1, b.rotation_difference(a).to_exponential_map(), None); FING[s, F, "Distal"] = (1, c.rotation_difference(b).to_exponential_map(), None)
     out = {}
-    for (s, F, j), (k, v) in FING.items():
+    for (s, F, j), (k, v, o) in FING.items():
         if s == S:
-            w_ = v * (straight if k else close); a = w_.length; out[f"{s}{F}{j}"] = tuple(np.degrees(Quaternion(w_ / a, a).to_euler("XYZ"))) if a > 1e-5 else (0, 0, 0)
+            w_ = v * straight if k else v * close + o * open; a = w_.length; out[f"{s}{F}{j}"] = tuple(np.degrees(Quaternion(w_ / a, a).to_euler("XYZ"))) if a > 1e-5 else (0, 0, 0)
     return out
 
 
 def idle(t):
-    return add(breath(t), fingers("left", .7, .35 + .08 * w(t, 8)), fingers("right", .7, .35 + .08 * w(t, 8, .4)), {"spine": (0, .9 * w(t, 8), .8 * w(t, 8, .2)), "chest": (0, -.5 * w(t, 8), 0), "head": (1.0 * w(t, 8, .35), 1.6 * w(t, 8, .1), 2.2 * w(t, 8, .6)), "leftLowerArm": (-1.5 - 1.5 * w(t, 8, .15), 0, 0), "rightLowerArm": (-1.5 - 1.5 * w(t, 8, .55), 0, 0), "leftHand": (0, 1.5 * w(t, 4, .2), 0), "rightHand": (0, -1.5 * w(t, 4, .3), 0)})
+    return add(breath(t), fingers("left", 0, .06 + .06 * w(t, 8), .04 * w(t, 8, .1)), fingers("right", 0, .06 + .06 * w(t, 8, .4), .04 * w(t, 8, .5)), {"spine": (0, .9 * w(t, 8), .8 * w(t, 8, .2)), "chest": (0, -.5 * w(t, 8), 0), "head": (1.0 * w(t, 8, .35), 1.6 * w(t, 8, .1), 2.2 * w(t, 8, .6)), "leftLowerArm": (-1.5 - 1.5 * w(t, 8, .15), 0, 0), "rightLowerArm": (-1.5 - 1.5 * w(t, 8, .55), 0, 0), "leftHand": (0, 1.5 * w(t, 4, .2), 0), "rightHand": (0, -1.5 * w(t, 4, .3), 0)})
 
 
 def wave(t):
     k = bump(t, .1, .9, 2.7, 3.5); s = np.sin((t - .8) * 2 * np.pi * 1.7) * bump(t, .7, 1.0, 2.5, 2.9)
-    return add(breath(t, 3.6), fingers("left", .7, .35), fingers("right", .7 - .25 * k, .35 + .45 * k), {"rightShoulder": (0, 7 * k, 0), "rightUpperArm": (-16 * k, 50 * k, 0), "rightLowerArm": (-12 * k, 96 * k + 13 * s, 0), "rightHand": (0, 8 * s, 0), "chest": (0, 2.2 * k, 3 * k), "neck": (0, 3 * k, 0), "head": (2 * k, 7 * k, -4 * k)})
+    return add(breath(t, 3.6), fingers("left", 0, .05), fingers("right", 0, .05 + .55 * k, .72 * k), {"rightShoulder": (0, 7 * k, 0), "rightUpperArm": (-16 * k, 50 * k, 0), "rightLowerArm": (-12 * k, 96 * k + 13 * s, 0), "rightHand": (0, 8 * s, -52 * k), "chest": (0, 2.2 * k, 3 * k), "neck": (0, 3 * k, 0), "head": (2 * k, 7 * k, -4 * k)})
 
 
 def bow(t):
     k = bump(t, .3, 1.4, 2.3, 3.5); a = bump(t, .0, 1.0, 2.8, 3.8)
-    return add(breath(t, 4.2), fingers("left", .7 + .3 * a, .35 + .25 * a), fingers("right", .7 + .3 * a, .35 + .25 * a), {"spine": (9 * k, 0, 0), "chest": (10 * k, 0, 0), "upperChest": (5 * k, 0, 0), "neck": (5 * k, 0, 0), "head": (8 * k, 0, 0), "leftUpperArm": (-20 * a - 13 * k, -4 * a, 0), "rightUpperArm": (-20 * a - 13 * k, 4 * a, 0),
+    return add(breath(t, 4.2), fingers("left", .5 * a, .05 + .25 * a, .15 * a), fingers("right", .5 * a, .05 + .25 * a, .15 * a), {"spine": (9 * k, 0, 0), "chest": (10 * k, 0, 0), "upperChest": (5 * k, 0, 0), "neck": (5 * k, 0, 0), "head": (8 * k, 0, 0), "leftUpperArm": (-20 * a - 13 * k, -4 * a, 0), "rightUpperArm": (-20 * a - 13 * k, 4 * a, 0),
                                 "leftLowerArm": (-34 * a, 0, -44 * a), "rightLowerArm": (-30 * a, 0, 44 * a), "leftHand": (8 * a, -6 * a, -10 * a), "rightHand": (8 * a, 6 * a, 10 * a)})
 
 
 def talk(t):
     l, r = .5 - .5 * np.cos(2 * np.pi * t / 6), .5 - .5 * np.cos(2 * np.pi * (t / 6 + .5))
-    return add(breath(t, 3.0), fingers("left", .7, .35 + .3 * l), fingers("right", .7, .35 + .3 * r), {"leftUpperArm": (-9 * l, -5 * l, 0), "leftLowerArm": (-46 * l + 4 * w(t, 1.5) * l, 0, -14 * l), "leftHand": (0, -10 * l + 6 * w(t, 1.5, .2) * l, 0), "rightUpperArm": (-9 * r, 5 * r, 0), "rightLowerArm": (-46 * r + 4 * w(t, 1.5) * r, 0, 14 * r), "rightHand": (0, 10 * r - 6 * w(t, 1.5, .2) * r, 0), "chest": (0, 0, 2.5 * w(t, 6)), "head": (2.4 * w(t, 2) + 1.0 * w(t, 1.2), 3 * w(t, 6, .1), 5 * w(t, 6, .2))})
+    return add(breath(t, 3.0), fingers("left", 0, .05 + .25 * l, .30 * l), fingers("right", 0, .05 + .25 * r, .30 * r), {"leftUpperArm": (-9 * l, -5 * l, 0), "leftLowerArm": (-46 * l + 4 * w(t, 1.5) * l, 0, -14 * l), "leftHand": (0, -10 * l + 6 * w(t, 1.5, .2) * l, 0), "rightUpperArm": (-9 * r, 5 * r, 0), "rightLowerArm": (-46 * r + 4 * w(t, 1.5) * r, 0, 14 * r), "rightHand": (0, 10 * r - 6 * w(t, 1.5, .2) * r, 0), "chest": (0, 0, 2.5 * w(t, 6)), "head": (2.4 * w(t, 2) + 1.0 * w(t, 1.2), 3 * w(t, 6, .1), 5 * w(t, 6, .2))})
 
 
 CLIPS = (("待机", idle, 8.0), ("挥手", wave, 3.6), ("行礼", bow, 4.2), ("说话", talk, 6.0))

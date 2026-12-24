@@ -31,6 +31,7 @@ def materials():
     M["white"] = tex_or("ClothWhite", "#FAF4F8", S_W, D_W, "T_YX_Cloth_White.png"); M["bodice"] = tex_or("ClothBodice", "#FAF4F8", S_W, D_W, "T_YX_Bodice.png"); M["collar"] = tex_or("ClothCollar", "#FAF4F8", S_W, D_W, "T_YX_Collar.png")
     M["skirt"] = tex_or("ClothSkirt", "#FAF4F8", S_W, D_W, "T_YX_Skirt.png"); M["sleeve"] = tex_or("ClothSleeve", "#FAF4F8", S_W, D_W, "T_YX_Sleeve.png"); M["train"] = tex_or("ClothTrain", "#FAF4F8", S_W, D_W, "T_YX_Train.png")
     M["under"] = tex_or("Underwear", "#F6F1F6", S_W, D_W, None); M["under_trim"] = tex_or("UnderwearTrim", "#BDB2CC", "#D0C5D8", "#B3A6C0", None); M["white_in"] = tex_or("ClothWhiteInner", "#DFD5DF", "#D2C7D4", "#B5A8B8", None); M["skirt_in"] = tex_or("ClothSkirtInner", "#DED3DE", "#D0C4D2", "#B2A5B6", None); M["petti"] = tex_or("Petticoat", "#A79CB4", "#C9BED0", "#A397AE", None)
+    M["nail"] = tex_or("Nail", "#F8DCE1", "#E9D2DC", "#D6B9C8", None, th=.30, soft=.12, dth=.12, ao_strength=.35, rim=.25, rim_color="#FFFFFF"); M["nail_light"] = MT.flat("YX_M_NailLight", "#FFF6F8")
     M["dark"] = tex_or("Lining", "#5E5669", "#B9AEC1", "#8F849A", "T_YX_Cloth_Dark.png"); M["ribbon"] = tex_or("Ribbon", "#524A5B", "#B4A8BE", "#877B92", "T_YX_Ribbon.png", rim=.35)
     M["leather"] = tex_or("Leather", "#4E4656", "#B0A3BA", "#877B92", None, rim=.45); M["edge"] = tex_or("ClothEdge", "#EFE6E4", "#D8CCD8", "#B9ABBA"); M["cream"] = tex_or("CreamBorder", "#EFE3D8", "#D6C8C8", "#B4A4A6")
     M["boot"] = tex_or("BootLeather", "#F8F1F5", "#E2D8E1", "#C6BAC9", "T_YX_Boot.png"); M["boot_in"] = tex_or("BootInner", "#D9CFDF", "#C6BBCF", "#A99DB5"); M["patent"] = MT.matcap("YX_M_Patent", "T_YX_MC_Black.png", ao=False)
@@ -77,8 +78,8 @@ def run(parts):
         for k in ("skin", "skin", "ol_skin", "ol_none", "mouth", "ol_none"): me.materials.append(F[k])            # the contour shell uses slot + 2: 0 -> line, 1 and 4 -> nothing
         me.polygons.foreach_set("material_index", np.where(np.asarray(mi) == 1, 4, np.where(info["quiet"], 1, 0)).astype(np.int32)); set_attr(me, "AO", np.ones(len(me.vertices))); MT.add_outline(o, F["ol_skin"], .00045, vgroup="OL"); tick("head")
     if "body" in parts:
-        import yx_body, yx_build_body; importlib.reload(yx_body); importlib.reload(yx_build_body); purge("YX_Body"); o = yx_build_body.build()
-        m = MT.toon("YX_M_Skin_Body", base="#FFFFFF", shade="#EADDE6", deep="#D8C6D4", th=.34, soft=.13, dth=.13, ao_strength=.40, rim=.10, rim_color="#FFF6F6", tex_open="T_YX_Skin_Body_base.png", vcol=None if os.path.exists(MT.TEX + "/T_YX_Skin_Body.png") else "Col", tex="T_YX_Skin_Body.png" if os.path.exists(MT.TEX + "/T_YX_Skin_Body.png") else None); o.data.materials.append(m); MT.add_outline(o, M["ol_skin"], .0006); tick("body")
+        import yx_body, yx_build_body; importlib.reload(yx_body); importlib.reload(yx_build_body); purge("YX_Body"); purge("YX_Hand"); o, nails = yx_build_body.build([M["nail"], M["nail_light"]])
+        m = MT.toon("YX_M_Skin_Body", base="#FFFFFF", shade="#EADDE6", deep="#D8C6D4", th=.34, soft=.13, dth=.13, ao_strength=.40, rim=.10, rim_color="#FFF6F6", tex_open="T_YX_Skin_Body_base.png", vcol=None if os.path.exists(MT.TEX + "/T_YX_Skin_Body.png") else "Col", tex="T_YX_Skin_Body.png" if os.path.exists(MT.TEX + "/T_YX_Skin_Body.png") else None); o.data.materials.append(m); MT.add_outline(o, M["ol_skin"], .0006); MT.add_outline(nails, M["ol_skin"], .00022); tick("body")
     if "dress" in parts:
         import yx_dress as DR; importlib.reload(DR)
         for p in ("YX_Bodice", "YX_Belt", "YX_Skirt", "YX_Collar_", "YX_Sleeve", "YX_Train", "YX_Petti", "YX_Stream", "YX_Bow", "YX_Under"): purge(p)
