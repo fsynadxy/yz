@@ -13,8 +13,8 @@ import sys, os, json, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from yx_common import *
 from mathutils.bvhtree import BVHTree
-SOLID = ("YX_Body", "YX_Under", "YX_Head", "YX_Bodice", "YX_Skirt", "YX_Belt", "YX_Bow", "YX_Collar", "YX_Sleeve", "YX_Train", "YX_Streamer", "YX_Choker", "YX_Boot", "YX_Stars", "YX_Piping")
-THICK = {"YX_Body": .030, "YX_Head": .012, "YX_Stars": .0015, "YX_Piping": .0015, "YX_Bow": .006, "YX_Acc": .0015, "YX_Choker": .003}                                      # how far behind the surface a vertex still counts as inside
+SOLID = ("YX_Body", "YX_Hand", "YX_Under", "YX_Head", "YX_Bodice", "YX_Skirt", "YX_Belt", "YX_Bow", "YX_Collar", "YX_Sleeve", "YX_Train", "YX_Streamer", "YX_Choker", "YX_Boot", "YX_Stars", "YX_Piping")
+THICK = {"YX_Body": .030, "YX_Head": .012, "YX_Stars": .0015, "YX_Piping": .0015, "YX_Bow": .006, "YX_Hand": .0015, "YX_Acc": .0015, "YX_Choker": .003}                                      # how far behind the surface a vertex still counts as inside
 
 
 def mesh(o, dg):

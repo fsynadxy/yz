@@ -551,7 +551,7 @@ class Shell:
     Everything between the body and its outermost garment counts as inside, so a strand can only be pushed outwards."""
     H = .0035; LO = np.array([-.40, -.250, .30]); HI = np.array([.40, .470, 1.56])
     FILL = ("YX_Body", "YX_Head", "YX_Bodice", "YX_Collar", "YX_Belt", "YX_Skirt", "YX_Sleeve", "YX_Train")                # closes the space between body and cloth in every horizontal slice
-    REST = ("YX_Under", "YX_Bow", "YX_Stars", "YX_Piping", "YX_Choker", "YX_Streamer", "YX_Petticoat")
+    REST = ("YX_Hand", "YX_Under", "YX_Bow", "YX_Stars", "YX_Piping", "YX_Choker", "YX_Streamer", "YX_Petticoat")
 
     def __init__(self):
         from scipy.ndimage import distance_transform_edt as edt, gaussian_filter, label
