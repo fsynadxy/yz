@@ -193,6 +193,11 @@ def outline_mat(name, color):
     return flat(name, color, cull=True)
 
 
+def no_outline(name="YX_M_Outline_None"):
+    """Invisible slot for the parts of a mesh that must not carry a contour shell."""
+    m, t = new_mat(name); tr = t.n("ShaderNodeBsdfTransparent"); o = t.n("ShaderNodeOutputMaterial"); t.l(tr.outputs[0], o.inputs[0]); m.surface_render_method = "DITHERED"; return m
+
+
 def add_outline(obj, mat, thick, vgroup=None, inner=False):
     """Inverted hull: a Solidify modifier that uses the last material slot."""
     me = obj.data
@@ -233,7 +238,7 @@ def build_face_mats():
     M["light"] = flat("YX_M_EyeLight", "#FFFFFF")
     M["lash"] = flat("YX_M_Lash", tex="T_YX_Lash.png", alpha_tex=True)
     M["teeth"] = toon("YX_M_Teeth", "#FBF6F6", shade="#E3D3DB", ao=False); M["tongue"] = toon("YX_M_Tongue", "#E79AA4", shade="#D5808D", ao=False)
-    M["ol_skin"] = outline_mat("YX_M_Outline_Skin", "#8C6F7D")
+    M["ol_skin"] = outline_mat("YX_M_Outline_Skin", "#8C6F7D"); M["ol_none"] = no_outline()
     return M
 
 

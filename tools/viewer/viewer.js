@@ -40,6 +40,7 @@ function fit() {
 addEventListener('resize', () => { fit(); });
 fit(); go('three', true);
 
+window.createImageBitmap = undefined;          // textures through <img>: also works where a page may not fetch() blob URLs
 const raw = atob($('#model').textContent.trim()), buf = new Uint8Array(raw.length); for (let i = 0; i < raw.length; i++) buf[i] = raw.charCodeAt(i);
 new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).parse(buf.buffer, '', g => {
   const M = []; g.scene.traverse(o => { if (o.isMesh) M.push(o); });

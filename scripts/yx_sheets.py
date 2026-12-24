@@ -54,7 +54,9 @@ def matched(name, cx, sole, w, cam):
     """crop of the sheet, shifted so that the head sits where it sits in the render"""
     x = 0.0
     for _ in range(3): x += head_x(body(name, cx, sole, x, w), 0) - head_x(view(cam), 0)
-    return body(name, cx, sole, x, w)
+    c = body(name, cx, sole, x, w); k = {"CAM_A02_Front34": .055, "CAM_A05_Right": .12}.get(cam, 0)          # hem of the neighbouring figure of the sheet
+    if k: c.paste((254, 254, 254), (0, 0, int(c.width * k), c.height))
+    return c
 
 
 def silhouette(im, th=244):

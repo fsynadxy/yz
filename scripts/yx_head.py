@@ -222,7 +222,8 @@ def build_head():
     r = rg2
     mi = np.array([1 if min(r[i] for i in f) == 3 or (sum(r[i] == 3 for i in f) >= 2) else 0 for f in F2])
     obj["yx_mi"] = 1
-    return obj, mi, dict(P=P2, F=F2, region=rg2, N0=N0)
+    quiet = np.array([all(ow[i] == 0 and r[i] != 3 for i in f) for f in F2])                 # around the eyes and lips: no contour shell at all
+    return obj, mi, dict(P=P2, F=F2, region=rg2, N0=N0, quiet=quiet)
 
 
 # ------------------------------------------------------------------ eyes
