@@ -136,6 +136,9 @@ SEC = {"wide": (np.array([-1, -.76, -.42, 0, .42, .76, 1, .45, -.45]), np.array(
        "thin2": (np.array([-1, 0, 1, 0]), np.array([0, 1, 0, -.25]), np.array([-52, 0, 52, 180]), 3)}
 
 
+SEC_UP = {9: 7, 6: 5, 4: 3}                                                      # points per ring -> how many of them lie on the upper side
+
+
 class Hair:
     def __init__(self): self.V, self.F, self.U, self.N, self.A, self.C, self.H, self.R, self.S, self.O, self.guides = ([] for _ in range(11)); self.n = self.r = self.s = self.tag = 0; self.K, self.ix = [], []          # tag: CLUMP of the strands that follow; ix: (entry of V, rings, points per ring) of every strand
 
@@ -412,12 +415,13 @@ def build_long():
         for i in range(6):                                                       # L07: long diagonals on top
             q = r.uniform(.50, .96); ze = r.uniform(.58, .86); loft_clump(back, s, q, .02, ze, r.uniform(.013, .023), rib, T=.0034, t0=t_at(r.uniform(1.24, 1.54), ze), off=lambda x, k=r.uniform(.0085, .0125): .0036 + k * smoothstep(.04, .50, x), drift=r.choice([-1, 1]) * r.uniform(.10, .24) * .45, tint=r.choice(TINT[:3]), cover=3.0, n=50,
                        wave=(r.uniform(.010, .030), r.uniform(.7, 1.1), r.uniform(0, 6.28)), vol=.66, hook=(r.uniform(.02, .08), .006))
-    # sides: big open waves, visible beside the sleeves from the front
+    # sides: big open waves, visible beside the sleeves from the front: four locks, the ribbons of a lock swing together, the locks one after the other
     for s in (-1, 1):
+        lead = {}
         for i, q in enumerate(np.linspace(.0, .215, 15)):
-            ze = hem(q) + r.uniform(-.030, .14); w = r.choice([.015, .019, .024, .029]) * r.uniform(.9, 1.1); up = r.uniform(0, .010)
-            loft_clump(back, s, q + r.uniform(-.012, .012), .022, ze, w, full, T=.0042, t0=t_at(r.uniform(1.34, 1.53), ze), off=lambda x, up=up: .0030 + up * smoothstep(.04, .45, x), drift=r.uniform(-.04, .05), tint=r.choice([0, .015, .04, .075, .10]), cover=2.6, n=56,
-                       wave=(r.uniform(.018, .044), r.uniform(.42, .70), r.uniform(0, 6.28)), flare=r.uniform(.000, .030), hook=(r.uniform(.05, .13), r.uniform(.020, .055)), rw=(r.uniform(.014, .032), r.uniform(.40, .64), r.uniform(0, 6.28)), turn=r.uniform(38, 74))
+            ze = hem(q) + r.uniform(-.030, .14); w = r.choice([.015, .019, .024, .029]) * r.uniform(.9, 1.1); up = r.uniform(0, .010); o1, dr, tn = r.uniform(-.012, .012), r.uniform(-.04, .05), r.choice([0, .015, .04, .075, .10]); a = [r.uniform(.018, .044), r.uniform(.42, .70), r.uniform(0, 6.28), r.uniform(.000, .030), r.uniform(.05, .13), r.uniform(.020, .055), r.uniform(.014, .032), r.uniform(.40, .64), r.uniform(0, 6.28), r.uniform(38, 74), dr]
+            g = i // 4; b = lead.setdefault(g, list(a)); f = lead.setdefault("first", list(a)); a = [y + .12 * (x - y) for x, y in zip(a, b)]; a[1], a[7] = f[1], f[7]; a[2], a[8] = f[2] + .45 * g + .1 * (i % 4), f[8] + .45 * g + .1 * (i % 4); a[3] = .026 - .007 * g          # neighbouring locks swing almost in step
+            loft_clump(back, s, q + o1 * .25, .022, ze, w, full, T=.0042, t0=t_at(r.uniform(1.34, 1.53), ze), off=lambda x, up=up: .0030 + up * smoothstep(.04, .45, x), drift=a[10], tint=tn, cover=2.6, n=56, wave=(a[0], a[1], a[2]), flare=a[3], hook=(a[4], a[5]), rw=(a[6], a[7], a[8]), turn=a[9])
     # calm dark volume behind, visible beside the neck and between the ribbons
     wide = lambda x: np.interp(x, [0, .1, .55], [.9, 1, 1]) * (1 - np.clip((x - .55) / .45, 0, 1) ** 1.2) ** 1.1
     for s in (-1, 1):
@@ -610,6 +614,53 @@ def settle(H, sh, gap, top=1.475, sigma=.016, rank=None, only=None):
     return worst
 
 
+# ------------------------------------------------------------------ layering: ribbons lie on each other instead of cutting through
+class Pile:
+    """Height map of the hair laid down so far.  side = +-1: the waves beside the sleeves, seen along the direction their ribbons face
+    (outwards and to the front); side = 0: the back, a cylinder around the body."""
+    D = .0025
+
+    def __init__(self, side): self.side = side; self.n = np.array([side * .90, -.436, 0]); self.t = np.array([side * .436, .90, 0]); self.M = np.full((520, 560), -9.0)
+
+    def flat(self, P):
+        """(column, row, height) of world points"""
+        if self.side: return (P @ self.t + .45) / self.D, (P[..., 2] - .28) / self.D, P @ self.n
+        r = np.hypot(P[..., 0], P[..., 1] + .02); return np.arctan2(P[..., 0], P[..., 1] + .02) * .26 / self.D + 260, (P[..., 2] - .28) / self.D, r
+
+    def out(self, P): return np.broadcast_to(self.n, P.shape) if self.side else unit(np.stack([P[..., 0], P[..., 1] + .02, 0 * P[..., 0]], -1))
+
+    @staticmethod
+    def dense(F, up):
+        """points on a strand (n, m, 3): between the rings and across the ribbon"""
+        n, m = F.shape[:2]; d = np.linalg.norm(np.diff(F.mean(1), axis=0), axis=1); q = np.r_[0, np.cumsum(d)]; k = max(int(q[-1] / .0024), 2); e = np.linspace(0, q[-1], k); i = np.clip(np.searchsorted(q, e, "right") - 1, 0, n - 2); f = ((e - q[i]) / np.maximum(d[i], 1e-9))[:, None, None]; G = F[i] * (1 - f) + F[i + 1] * f
+        T = G[:, :up]; T = np.concatenate([T, T[:, :-1] * .67 + T[:, 1:] * .33, T[:, :-1] * .33 + T[:, 1:] * .67], 1); U = G[:, up:]; return T, U, i + f[:, 0, 0]
+
+    def top(self, c, r):
+        i, j = np.round(c).astype(int), np.round(r).astype(int); ok = (i > 0) & (i < 519) & (j > 0) & (j < 559); i, j = np.clip(i, 1, 518), np.clip(j, 1, 558); return np.where(ok, self.M[i, j], -9)
+
+    def add(self, T):
+        c, r, h = (a.ravel() for a in self.flat(T)); i, j = np.round(c).astype(int), np.round(r).astype(int); ok = (i > 0) & (i < 519) & (j > 0) & (j < 559); np.maximum.at(self.M, (i[ok], j[ok]), h[ok])
+
+
+def layer(HS, clumps, side, eps=.0006, cap=.045, top=1.42):
+    """Lays the strands of these bundles on each other, the inner ones first; every strand keeps its course and only moves along the view direction."""
+    from scipy.ndimage import gaussian_filter
+    pile = Pile(side); L_ = []; A, B = np.zeros(pile.M.shape), np.zeros(pile.M.shape)
+    for h in HS:
+        for k, (e, n, m) in enumerate(h.ix):
+            if h.K[k] not in clumps: continue
+            F = final(h.V[e].reshape(n, m, 3)); T, U, q = pile.dense(F, SEC_UP[m]); c, r, z = pile.flat(T[:, : SEC_UP[m]].mean(1)); ok = (T[:, 0, 2] < 1.30) & (c > 0) & (c < 519) & (r > 0) & (r < 559); i = (np.round(c[ok]).astype(int), np.round(r[ok]).astype(int)); np.add.at(A, i, z[ok]); np.add.at(B, i, 1); L_.append([h, k, e, n, m, i, z[ok]])
+    ref = gaussian_filter(A, 14) / np.maximum(gaussian_filter(B, 14), 1e-9); L_ = [q for q in L_ if len(q[6]) > 3]; L_.sort(key=lambda q: float(np.mean(q[6] - ref[q[5]])) - .004 * (np.ptp(q[0].V[q[2]].reshape(q[3], q[4], 3)[q[3] // 2], 0).max() > .030)); big = 0
+    for h, k, e, n, m, _, _ in L_:
+        V = h.V[e].reshape(n, m, 3); up = SEC_UP[m]; F = final(V); L = arclen(F.mean(1)); K = np.exp(-.5 * ((L[:, None] - L[None]) / .022) ** 2); K /= K.sum(1, keepdims=True); w = smoothstep(top, top - .06, F[..., 2].mean(1)) * smoothstep(0, .09, L); D = np.zeros(n); O = pile.out(F.mean(1))
+        for it in range(14):
+            G = F + (O * D[:, None])[:, None]; T, U, q = pile.dense(G, up); X = np.concatenate([T, U], 1); c, r, z = pile.flat(X); need = (pile.top(c, r) + eps - z).max(1); i = np.clip(np.round(q).astype(int), 0, n - 1); nd = np.zeros(n); np.maximum.at(nd, i, need); nd = np.maximum(nd, 0) * w
+            if nd.max() < 2e-4: break
+            J = np.abs(L[:, None] - L[None]) < .014; D = np.minimum(D + (K @ np.where(J, nd[None], 0).max(1) if it < 9 else nd), cap)
+        big = max(big, float(D.max())); Q = O * D[:, None]; h.V[e] = (V + Q[:, None]).reshape(-1, 3); h.guides[k] = h.guides[k] + Q; pile.add(pile.dense(final(h.V[e].reshape(n, m, 3)), up)[0])
+    return big
+
+
 def build(M):
     global TRAIN, RNG, HEAD
     h = bpy.data.objects["YX_Head"].data; rg = np.empty(len(h.vertices), np.float32); h.attributes["region"].data.foreach_get("value", rg); HEAD = BVHTree.FromPolygons([tuple(v) for v in get_co(h)], [tuple(p.vertices) for p in h.polygons if max(rg[i] for i in p.vertices) < .5]); TRAIN = train_tree(); RNG = np.random.default_rng(20); ol, mat = M["ol_hair"], M["hair"]; O = []
@@ -617,6 +668,8 @@ def build(M):
     for h in (back, inner, fly): h.K = [back_clump(final(g)) for g in h.guides]
     sh = Shell(); short = lambda c: c == 0; w = {"locks": settle(locks, sh, .0070, 1.485, .020, rank=[.0011 * (j % 5) for j in range(locks.s)])}
     for h, name, gap in ((back, "back", .0085), (inner, "inner", .0070), (fly, "fly", .0070), (sweep, "sweep", .0085)): w[name] = settle(h, sh, gap, 1.440, .024)
+    z = [layer((inner, back, fly), {34 if g > 0 else 44}, g, cap=.012) for g in (1, -1)] + [layer((inner, back, fly), {30, 31, 32, 33, 41, 42, 43}, 0, cap=.014)]; print("layered, up to mm", [round(v * 1e3, 1) for v in z])
+    for h, gap in ((back, .0080), (inner, .0068), (fly, .0068)): settle(h, sh, gap, 1.440, .024)
     print("lifted by up to mm", {k: round(v * 1e3, 1) for k, v in w.items()})
     for h, name, th in ((cap, "L08_CrownBase", .00001), (fr, "L01_Fringe", .00036), (side, "L02_SideFringe", .00036), (locks, "L03_FrontLocks", .00036), (back, "L04_BackMantle", .00034), (inner, "L04_BackInner", .00001), (fly, "L05_Flyaway", .00026), (sweep, "L05_Sweep", .00030), (arc, "L06_TopArc", .00036)): O.append(h.make("YX_Hair_" + name, mat, ol, th))
     if LOD == 1: json.dump(bundles((locks, back, inner, fly, sweep)), open(ROOT + "/scripts/data/hair_bundles.json", "w"), indent=1); json.dump({n: [np.round(g[:: max(len(g) // 11, 1)], 4).tolist() for g in h.guides] for h, n in ((side, "L02"), (locks, "L03"), (back, "L04"), (fly, "L05"), (sweep, "L05S"), (arc, "L06"))}, open(ROOT + "/scripts/data/hair_guides.json", "w")); return O
