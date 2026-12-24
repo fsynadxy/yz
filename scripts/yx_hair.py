@@ -18,7 +18,8 @@ Vertex attributes for rigging and simulation: STRAND strand of the object, RING 
   11 12 13 front locks, her left: inner, middle, outer      21 22 23 her right          front_L1..3, front_R1..3
   14 / 24  sweeping strands beside the sleeves               sweep_L, sweep_R
   30       centre of the back                                back_C
-  31 .. 35 back, her left: centre -> side; 34 rear and 35 front part of the big side waves          41 .. 45 her right          back_L1..5, back_R1..5
+  31 .. 34 back, her left: centre -> side, 34 = the big waves beside the sleeve          41 .. 44 her right          back_L1..4, back_R1..4
+Strands of one bundle may cross each other; strands of neighbouring bundles lie side by side.
 data/hair_bundles.json holds the centre line of every bundle, 13 points from the head to the tips, in final world coordinates."""
 import json
 import numpy as np
@@ -189,7 +190,7 @@ def emit(H, X0, B, N, W, T, L, sec, ao, tint, hl, vol, root, nvol=None, twist=No
     if LOD > 1:
         sec += "2"; i = keep_rings(X0, len(X0) // 2 + 1); X0, B, N, W, T, L = X0[i], B[i], N[i], W[i], T[i], L[i]; ao, hl, nvol, twist = (v[i] if isinstance(v, np.ndarray) else v for v in (ao, hl, nvol, twist)); idx = i
     else: idx = np.arange(len(X0))
-    u, h, ang, up = SEC[sec]; n, m = len(X0), len(u); W = np.maximum(W, 1.2e-4); T = np.maximum(T, 6e-5)
+    u, h, ang, up = SEC[sec]; n, m = len(X0), len(u); W = np.maximum(W, 1.2e-4); T = np.maximum(np.minimum(T, W * .55), 6e-5)          # never thicker than wide: every end is a point
     if twist is not None: c, s = np.cos(twist)[:, None], np.sin(twist)[:, None]; N, B = N * c + B * s, B * c - N * s
     X = (X0[:, None] + B[:, None] * (u[None, :, None] * W[:, None, None] * .5) if shape is None else shape(u, W, idx)) + N[:, None] * (h[None, :, None] * T[:, None, None])
     a = np.radians(ang); g = N[:, None] * np.cos(a)[None, :, None] + B[:, None] * np.sin(a)[None, :, None]; nv = N if nvol is None else nvol; NV = unit(nv[:, None] * vol + g * (1 - vol)); NV[:, up:] = unit(g[:, up:])
@@ -324,6 +325,14 @@ def calm(P, Q, N):
     D = Q - P; l = np.linalg.norm(D, axis=1); n = unit(gf(D + N * 1e-4, 7, axis=0, mode="nearest")); e = np.maximum(gf(maximum_filter1d(l, 11, mode="nearest"), 4.0, mode="nearest"), 0) * np.interp(np.linspace(0, 1, len(P)), [0, .82, 1], [1, 1, .35]); R = P + n * np.maximum(e, (D * n).sum(1))[:, None]; R[1:-1] = gf(R, 1.5, axis=0, mode="nearest")[1:-1]; return R, N
 
 
+def bow(P, N, gap, s=3.2):
+    """A lock that swings from the temple around the ear on to the cheek: round bend without corners, clear of the skin."""
+    ends = np.interp(np.linspace(0, 1, len(P)), [0, .06, .93, 1], [0, 1, 1, 0])[:, None]; P = P + (soften(P, s) - P) * ends
+    P, N = calm(P, *clear_head(P, N, gap))
+    for _ in range(3): P = P + (soften(P, s * .8) - P) * ends; Q, N = clear_head(P, N, gap, 1); P = P + soften(Q - P, 2.0) * 1.25
+    return P, smooth_rows(soften(N, 2.5), 5)
+
+
 def clear_front(P, gap):
     """Keeps a fringe strand in front of the skin by moving it forward only: its front view (traced on H01) stays untouched and smooth."""
     from scipy.ndimage import gaussian_filter1d, maximum_filter1d
@@ -346,7 +355,11 @@ def build_fringe():
     def blade(G, pts, w, lift, tip, hug=None, tint=0.0, rootao=.60, k=1.5, n=46, sec="thin", tw=0.0, gap=3.5, root=.30, hl=1.0):
         p, N, t = front_path(pts, lift, n, hug, gap); ao = np.interp(t, [0, .08, .22, 1], [rootao, .84, 1, 1]); nv = unit(N * .65 + env_normal(p) * .35)
         P = W2(p); L3 = arclen(P); W = w * .2929e-3 * needle(t if hug is None else L3 / L3[-1], root, .30, tip, k)        # hugging strands taper over their real length, the front view foreshortens the hook
-        if hug is not None: P, N = clear_head(P, N, gap * 1e-3); nv = unit(nv + N * .5)
+        if hug is not None:                                                     # depth only: the front view stays as traced, from the side the lock swings in one wide bow
+            free = 1 - smoothstep(.50, .80, L3 / L3[-1]); lay = lambda A, k: A + np.c_[0 * free, (soften(A[:, 1], k) - A[:, 1]) * free, 0 * free]          # the points keep lying on the cheek
+            Q, N = clear_head(lay(P, 6.0) if n > 40 else P, N, gap * 1e-3)
+            for _ in range(3): Q, N = clear_head(lay(Q, 4.0) if n > 40 else Q, N, gap * 1e-3, 1)
+            P = Q; N = smooth_rows(soften(N, 3.0), 5); nv = unit(nv + N * .5)
         else: P = clear_front(P, .0030 + .0005 * max(lift, 0))
         th = np.minimum(W * .22, .0030) * (1 if hug is None else np.interp(t, [hug, .80], [1, .42]))                     # flat where it lies on the cheek
         strand(G, P, N, W, T=th, sec=sec, ao=ao, tint=tint, hl=highlight(p, r.uniform(-7, 7)) * hl, nvol=nv, twist=np.radians(tw) * smoothstep(.45, 1, t)); return p
@@ -355,16 +368,16 @@ def build_fringe():
         d = np.sign(pts[-1][0] - pts[-3][0]); blade(H, pts, w * 1.10, lift, tip, tint=r.uniform(0, .030), tw=-12 * d, sec="wide" if w > 25 else "thin", k=1.3)
         if w > 22:                                                              # one finer blade leaves every big one
             q = np.array(pts, float); e = np.linspace(0, 1, len(q)) ** 1.4; q[:, 0] += e * d * -w * r.uniform(.35, .60); q[:, 1] -= e * r.uniform(6, 26); blade(H, q, w * r.uniform(.28, .38), lift + 1.2, .36, tint=r.uniform(0, .02), tw=-18 * d)
-    for i, (pts, w, lift, tip) in enumerate(SIDE): blade(S, pts, w * 1.04, lift, tip + .12, hug=.36, tint=r.uniform(0, .030), sec="wide" if w > 16 else "thin", gap=1.1 + lift * .42, k=1.05, tw=4 * np.sign(pts[-1][0] - pts[0][0]))
+    for i, (pts, w, lift, tip) in enumerate(SIDE): blade(S, pts, w * 1.04, lift, tip + .12, hug=.36, tint=r.uniform(0, .030), sec="wide" if w > 16 else "thin", gap=1.1 + lift * .42, k=1.05, n=62, tw=4 * np.sign(pts[-1][0] - pts[0][0]))
     for pts, w, lift, tip in VALLEY:                                            # deep strands between the whorl and the front edge of the crown
         for q in (pts, [(1266 - x, y) for x, y in pts]): blade(S, q, w, lift, tip, tint=.050 if w > 45 else .02, rootao=.42, sec="wide", root=.40, k=1.2, hl=.5)
     for sg in (-1, 1):
         for i, (pts, w, tip) in enumerate(TEMPLE):                              # each lock is a sheaf of slim strands with long points, so that it stays light from the far side too
             base = np.array([(1, -51, 204), (11, -57, 208.5 + .4 * i)] + pts, float); u_ = np.linspace(0, 1, len(base))
             for j, (o_, fw, cut) in enumerate(((-.36, .46, 1.0), (.02, .44, .95), (.40, .40, .89), (.04, 1.0, .56)) if w > 10 else ((0, .9, .97),)):            # the last one is a short broad under layer: closes the valley above the temple
-                c = base + r.uniform(-1.2, 1.2, (len(base), 3)) * u_[:, None]; c[:, 1] += o_ * w * np.interp(u_, [0, .3, .75, 1], [.25, 1, .85, .45]); P = spline(W2(c * np.array([sg, 1, 1])), 240)[:int(240 * cut * r.uniform(.96, 1))]; t = tspace(50); P = np.stack([np.interp(t, np.linspace(0, 1, len(P)), P[:, k]) for k in range(3)], 1); N = env_normal(to_mm(P)); P, N = calm(P, *clear_head(P, N, np.interp(t, [0, .5, 1], [.0036, .0032, .0014]) + .0007 * i + .0003 * j * (j < 3))); P = P - N * (.0016 if j == 3 else 0) * np.interp(t, [0, .2, 1], [0, 1, 1])[:, None]
-                strand(S, P, N, w * fw * 1e-3 * needle(t, .30, .26, .46 if j < 3 else .62, 1.15), sec="thin" if j < 3 else "wide", ao=np.interp(t, [0, .10, .25, 1], [.55, .80, 1, 1]), tint=r.uniform(0, .03), hl=highlight(to_mm(P), r.uniform(-7, 7)), nvol=smooth_rows(unit(N * .6 + env_normal(to_mm(P)) * .4), 5), twist=np.radians(-8 * sg) * smoothstep(.4, 1, t))
-    for pts, w, lift, tip in WISP: blade(S, pts, w, lift, tip, hug=.0, gap=2.0 + lift * .4, rootao=1.0, n=26, root=.3, hl=0)
+                c = base + r.uniform(-1.2, 1.2, (len(base), 3)) * u_[:, None]; c[:, 1] += o_ * w * np.interp(u_, [0, .3, .75, 1], [.25, 1, .85, .45]); P = spline(W2(c * np.array([sg, 1, 1])), 240)[:int(240 * cut * r.uniform(.96, 1))]; t = tspace(66); P = np.stack([np.interp(t, np.linspace(0, 1, len(P)), P[:, k]) for k in range(3)], 1); N = env_normal(to_mm(P)); gp = np.interp(t, [0, .5, 1], [.0036, .0032, .0014]) + .0007 * i + .0003 * j * (j < 3); P, N = bow(P, N, gp); P = P - N * (.0016 if j == 3 else 0) * np.interp(t, [0, .2, 1], [0, 1, 1])[:, None]
+                strand(S, P, N, w * fw * 1e-3 * needle(t, .30, .26, .46 if j < 3 else .30, 1.15), sec="thin" if j < 3 else "wide", ao=np.interp(t, [0, .10, .25, 1], [.55, .80, 1, 1]), tint=r.uniform(0, .03), hl=highlight(to_mm(P), r.uniform(-7, 7)), nvol=smooth_rows(unit(N * .6 + env_normal(to_mm(P)) * .4), 5), twist=np.radians(-8 * sg) * smoothstep(.4, 1, t))
+    for pts, w, lift, tip in WISP: blade(S, pts, w, lift, tip, hug=.0, gap=2.0 + lift * .4, rootao=1.0, n=40, root=.3, hl=0)
     tr = BVHTree.FromPolygons([tuple(v) for v in np.vstack(H.V + S.V)], H.F + [tuple(i + H.n for i in f) for f in S.F])
     for pts, w in ACCENT:                                                       # light single ribbons that lie on top of everything
         p, N, t = front_path(pts, 2.0, 48); q = W2(p); y = p[:, 1].copy()
@@ -397,7 +410,7 @@ def build_long():
                 ze = hem(q) + r.uniform(-.03, .13) + .05 * j; up = (r.uniform(.0005, .0030), r.uniform(.0060, .0115))[j]; loft_clump(back, s, q + r.uniform(-.02, .02), .022, ze, (r.uniform(.022, .034), r.choice([.012, .016, .021]) * r.uniform(.9, 1.1))[j], rib, T=.0042, t0=t_at((r.uniform(1.18, 1.34), r.uniform(1.28, 1.54))[j], ze),
                     off=lambda x, up=up: .0032 + (up - .0032) * smoothstep(.0, .45, x), drift=r.uniform(-.05, .05), tint=(r.uniform(.10, .19), r.uniform(0, .02))[j], ao=(.86, 1)[j], cover=2.6, n=56, wave=(r.uniform(.006, .024), r.uniform(.80, 1.40), r.uniform(0, 6.28)), hook=((1 - q) * r.uniform(.25, .85) * r.choice([1, 1, 1, 1.5]), r.uniform(0, .014)), rw=(r.uniform(.003, .012), r.uniform(.7, 1.1), r.uniform(0, 6.28)))
         for i in range(6):                                                       # L07: long diagonals on top
-            q = r.uniform(.50, .96); ze = r.uniform(.58, .86); loft_clump(back, s, q, .02, ze, r.uniform(.013, .023), rib, T=.0034, t0=t_at(r.uniform(1.24, 1.54), ze), off=lambda x, k=r.uniform(.0085, .0125): .0036 + k * smoothstep(.04, .50, x), drift=r.choice([-1, 1]) * r.uniform(.10, .24), tint=r.choice(TINT[:3]), cover=3.0, n=50,
+            q = r.uniform(.50, .96); ze = r.uniform(.58, .86); loft_clump(back, s, q, .02, ze, r.uniform(.013, .023), rib, T=.0034, t0=t_at(r.uniform(1.24, 1.54), ze), off=lambda x, k=r.uniform(.0085, .0125): .0036 + k * smoothstep(.04, .50, x), drift=r.choice([-1, 1]) * r.uniform(.10, .24) * .45, tint=r.choice(TINT[:3]), cover=3.0, n=50,
                        wave=(r.uniform(.010, .030), r.uniform(.7, 1.1), r.uniform(0, 6.28)), vol=.66, hook=(r.uniform(.02, .08), .006))
     # sides: big open waves, visible beside the sleeves from the front
     for s in (-1, 1):
@@ -433,8 +446,8 @@ LOCKS = [   # control points for her left side (mm), width mm, taper start, ao, 
     ([(3, -47, 206), (38, -47, 206), (72, -31, 185), (92, -14, 150), (96, -4, 112), (89, 0, 72), (80, -2, 30), (73, -12, -14), (67, -42, -55), (67, -80, -90), (70, -122, -136), (74, -147, -191), (76, -153, -250), (71, -156, -300), (78, -158, -342)], 20, .46, 1, .012),
     ([(3, -44, 208), (44, -40, 208), (80, -22, 184), (102, -5, 146), (106, 5, 108), (100, 8, 68), (93, 4, 26), (88, -8, -14), (86, -36, -54), (88, -73, -90), (92, -114, -136), (95, -139, -191), (89, -147, -240), (84, -150, -286)], 17, .44, .97, .045),
     ([(3, -48, 206), (30, -52, 205), (63, -40, 186), (83, -25, 150), (88, -15, 112), (80, -12, 72), (70, -14, 30), (61, -25, -14), (55, -52, -55), (52, -87, -92), (52, -130, -138), (56, -153, -195), (58, -160, -258), (52, -163, -310), (57, -165, -356)], 11, .40, 1, 0)]
-SPLIT = [   # thinner strands that leave the locks: from lock, start share, sideways offsets (mm) towards the tip, width, extra length
-    (0, .34, 11, 9, 1.00), (0, .40, -12, 7.5, .97), (0, .30, 20, 5.5, .92), (0, .16, 7, 6, .62), (0, .14, -8, 4.5, .55), (1, .15, 6, 5, .60), (1, .34, 9, 7, 1.0), (1, .38, -10, 6, .96), (0, .46, -20, 3.4, 1.0), (1, .30, 16, 3.0, .98), (2, .36, -8, 3.0, 1.0)]
+SPLIT = [   # thinner strands that leave the locks: from lock, start share, sideways offsets (mm) towards the tip, width, extra length; they do not reach the neighbouring bundle
+    (0, .34, 5, 9, 1.00), (0, .40, -6, 7.5, .97), (1, .30, 13, 5.5, .96), (0, .16, 4, 6, .62), (0, .14, -5, 4.5, .55), (1, .15, 6, 5, .60), (1, .34, 9, 7, 1.0), (1, .38, 1, 6, .96), (2, .46, -9, 3.4, 1.0), (1, .30, 17, 3.0, .98), (2, .36, -4, 3.0, 1.0)]
 SWEEP = [   # beside the head: outward S-curves of H01, her left side, mm; width mm
     ([(60, -20, 205), (100, -8, 168), (117, 5, 120), (114, 13, 72), (120, 26, 32), (145, 34, -8), (182, 46, -50), (207, 64, -112), (214, 82, -190), (230, 92, -285), (264, 98, -400), (292, 106, -520), (302, 114, -640), (284, 116, -742)], 10), ([(64, -8, 206), (104, 36, 166), (122, 44, 116), (128, 46, 74), (152, 44, 36), (172, 52, -6), (176, 60, -60), (188, 78, -140), (212, 96, -240), (244, 108, -360), (262, 118, -470), (256, 126, -570)], 7.5),
     ([(70, 0, 204), (106, 44, 160), (122, 52, 106), (142, 54, 70), (160, 50, 38), (158, 52, 2), (150, 56, -40), (164, 74, -120), (190, 92, -230), (206, 104, -330)], 4.2), ([(56, -26, 200), (95, -14, 160), (109, 1, 108), (106, 12, 60), (118, 14, 18), (146, 20, -22), (172, 30, -58), (186, 44, -104), (180, 58, -160)], 4.6), ([(84, -10, 180), (112, 12, 126), (118, 20, 80), (134, 24, 44), (150, 30, 6), (146, 38, -44), (138, 46, -84)], 2.4)]
@@ -460,18 +473,18 @@ def build_locks(mantle=None):
     H, F = Hair(), Hair(); r = RNG
     def normals(P, s): m = to_mm(P); return smooth_rows(np.where((m[:, 2] > 55)[:, None], env_normal(m), np.array([s * .42, -.90, .06])), 9)
     for s in (-1, 1):
-        path = []
+        path = []; beat = None
         for j_, (pts, w, tip, ao, tint) in enumerate(LOCKS):
             H.tag = (11 if s > 0 else 21) + (1, 2, 0)[j_]
-            c = np.array(pts, float); c[7:, 0] += r.uniform(-4, 4) + 5 * np.sin(np.arange(len(c) - 7) * .9 + r.uniform(0, 6.28)); c[-1, 2] += r.uniform(-14, 14); P = spline(W2(c * np.array([s, 1, 1])), 72); t = np.linspace(0, 1, 72); path.append(P); N = normals(P, s); mm = to_mm(P)
+            c = np.array(pts, float); sh_, ph = r.uniform(-4, 4), r.uniform(0, 6.28); beat = beat or (sh_, ph); c[7:, 0] += beat[0] + .3 * (sh_ - beat[0]) + 5 * np.sin(np.arange(len(c) - 7) * .9 + beat[1]); c[-1, 2] += r.uniform(-14, 14); P = spline(W2(c * np.array([s, 1, 1])), 72); t = np.linspace(0, 1, 72); path.append(P); N = normals(P, s); mm = to_mm(P)
             strand(H, P, N, w * 1e-3 * needle(t, .45, .14, tip, 1.25), sec="wide" if w > 14 else "thin", ao=np.interp(t, [0, .05, .14, 1], [.62, .86, 1, 1]) * ao, tint=tint + r.uniform(0, .015), hl=highlight(mm, r.uniform(-6, 6)), vol=.62, twist=np.radians(20) * np.sin(t * 7 + s) * smoothstep(.4, .75, t))
         for (i, a, d, w, e) in SPLIT:
             H.tag = (11 if s > 0 else 21) + (1, 2, 0)[i]
-            P = path[i]; n = len(P); j0, j1 = int(a * n), int(e * (n - 1)); q = P[j0:j1 + 1]; k = len(q); t = np.linspace(0, 1, k); N = normals(q, s); T_, N_, B_ = frame_path(q, N); d_ = d * r.uniform(.8, 1.25); wob = r.uniform(3, 7) * np.sin(t * r.uniform(4, 8) + r.uniform(0, 6.28)) * smoothstep(.2, .6, t); q = q + np.array([s, 0, 0]) * ((d_ * smoothstep(0, .9, t) + wob) * 1e-3)[:, None] + N_ * (-.0015 + .0040 * smoothstep(0, .25, t))[:, None]
+            P = path[i]; n = len(P); j0, j1 = int(a * n), int(e * (n - 1)); q = P[j0:j1 + 1]; k = len(q); t = np.linspace(0, 1, k); N = normals(q, s); T_, N_, B_ = frame_path(q, N); d_ = d * r.uniform(.8, 1.25); wob = r.uniform(3, 7) * .45 * np.sin(t * r.uniform(4, 8) + r.uniform(0, 6.28)) * smoothstep(.2, .6, t); q = q + np.array([s, 0, 0]) * ((d_ * smoothstep(0, .9, t) + wob) * 1e-3)[:, None] + N_ * (-.0015 + .0040 * smoothstep(0, .25, t))[:, None]
             strand(H, q, N_, w * 1e-3 * needle(t, .15, .25, .42, 1.3), tint=r.uniform(0, .02), root=0, twist=np.radians(24) * np.sin(t * 6 + d) * smoothstep(.3, .7, t))
         for (pts, w) in SWEEP:
-            F.tag = 14 if s > 0 else 24
-            c = np.array(pts, float); c[4:] += r.uniform(-7, 7, (len(c) - 4, 3)) * np.array([1, .5, .4]); P = spline(W2(c * np.array([s, 1, 1])), 96); P = P + train_push(P, .010); P = lift_over(P, mantle) if mantle else P; P = soften(P, 4.0); t = np.linspace(0, 1, 96); N = smooth_rows(np.where((P[:, 2] > CHIN_Z + .06)[:, None], env_normal(to_mm(P)), unit(np.c_[P[:, 0], P[:, 1] - .06, 0 * t])), 9)
+            F.tag = 14 if s > 0 else 24; c = np.array(pts, float); c[5:9] += np.array([16, -12, 0]) * (s > 0 and w == 10);          # her left: beside the long ribbon
+            c[4:] += r.uniform(-7, 7, (len(c) - 4, 3)) * np.array([1, .5, .4]); P = spline(W2(c * np.array([s, 1, 1])), 96); P = P + train_push(P, .010); P = lift_over(P, mantle) if mantle else P; P = soften(P, 4.0); t = np.linspace(0, 1, 96); N = smooth_rows(np.where((P[:, 2] > CHIN_Z + .06)[:, None], env_normal(to_mm(P)), unit(np.c_[P[:, 0], P[:, 1] - .06, 0 * t])), 9)
             strand(F, P, N, w * 1e-3 * needle(t, .25, .20, .50, 1.2), root=.6, hl=highlight(to_mm(P)) * .6, twist=np.radians(34) * np.sin(t * 6 + w) * smoothstep(.25, .6, t))
     return H, F
 
@@ -486,7 +499,7 @@ def build_arc(tree=None):
             if h[0] is not None: p[i, 1] = min(p[i, 1], h[0].y * 1e3 - 4.0)
         for _ in range(14): p[1:-1, 1] = .5 * p[1:-1, 1] + .25 * (p[:-2, 1] + p[2:, 1])
     N = unit(p - c_); W = np.interp(t, [0, .06, .22, .40, .62, .80, 1], [.0020, .0038, .0072, .0056, .0078, .0052, .0001]); tw = np.radians(np.interp(t, [0, .20, .42, .60, .85, 1], [10, 58, 22, 48, 18, 30]))
-    strand(H, W2(p), N, W, T=np.minimum(W * .16, .0011), twist=tw, hl=np.interp(t, [0, .30, .42, .55, 1], [0, .1, .9, .2, 0]), vol=.3, root=.4); q = p + np.array([1.6, -1.0, 1.4]) * np.sin(t * np.pi)[:, None]; e = 66; strand(H, W2(q[:e]), N[:e], W[:e] * .22, root=.4)
+    strand(H, W2(p), N, W, T=np.minimum(W * .16, .0011), twist=tw, hl=np.interp(t, [0, .30, .42, .55, 1], [0, .1, .9, .2, 0]), vol=.3, root=.4); q = p + np.array([1.6, -1.0, 1.4]) * np.sin(t * np.pi)[:, None]; e = 66; strand(H, W2(q[:e]), N[:e], W[:e] * .22 * np.clip((e - 1 - np.arange(e)) / (.3 * e), 0, 1), root=.4)
     for s, a, z in ((-1, 26, 10), (1, 24, 9), (-1, 15, 13), (1, 14, 12)):        # small tuft at the whorl
         g = spline(np.array([(0, -51, 204), (s * a * .5, -57, 205 + z), (s * a, -63, 201 + z * .3), (s * a * 1.35, -71, 186)]), 18); strand(H, W2(g), env_normal(g), .0042 * needle(np.linspace(0, 1, 18), .4, .3, .4, 1.2), root=.3)
     return H
@@ -504,7 +517,7 @@ def build_cap():
 
 
 # ------------------------------------------------------------------ bundles
-NAMES = {**{10 * a + i: f"front_{'LR'[a - 1]}{i}" for a in (1, 2) for i in (1, 2, 3)}, 14: "sweep_L", 24: "sweep_R", 30: "back_C", **{30 + 10 * a + i: f"back_{'LR'[a]}{i}" for a in (0, 1) for i in range(1, 6)}}
+NAMES = {**{10 * a + i: f"front_{'LR'[a - 1]}{i}" for a in (1, 2) for i in (1, 2, 3)}, 14: "sweep_L", 24: "sweep_R", 30: "back_C", **{30 + 10 * a + i: f"back_{'LR'[a]}{i}" for a in (0, 1) for i in range(1, 5)}}
 final = lambda P: __import__("yx_shape").warp((np.asarray(P, float) - [0, 0, CHIN_Z]) * 1e3, True) * 1e-3 + [0, 0, CHIN_Z]
 
 
@@ -514,10 +527,10 @@ def at_z(P, z):
 
 
 def back_clump(P):
-    """Bundle of a strand of the mantle by its place around the back (final coordinates)."""
-    if P[:, 2].min() > 1.40: return 0
-    q = at_z(P, max(1.0, P[:, 2].min() + .05)); a = np.degrees(np.arctan2(q[0], q[1] + .02)); b = abs(a); k = int(np.searchsorted([8, 19.5, 29, 48], b))
-    if k == 4 and at_z(P, max(.85, P[:, 2].min()))[1] < .185: k = 5
+    """Bundle of a strand of the mantle by its mean place around the back (final coordinates)."""
+    lo = P[:, 2].min()
+    if lo > 1.40: return 0
+    q = np.array([at_z(P, z) for z in np.linspace(max(.72, lo + .03), max(1.18, lo + .06), 9)]); a = np.degrees(np.arctan2(q[:, 0], q[:, 1] + .02)).mean(); k = int(np.searchsorted([8, 19.5, 29, 46], abs(a)))
     return 30 if k == 0 else (30 if a > 0 else 40) + k
 
 
@@ -532,10 +545,78 @@ def bundles(HS):
     return out
 
 
+# ------------------------------------------------------------------ settling on the dressed figure
+class Shell:
+    """Signed distance to the outside of the dressed figure (skin, clothes, ornaments) on a grid, final coordinates.
+    Everything between the body and its outermost garment counts as inside, so a strand can only be pushed outwards."""
+    H = .0035; LO = np.array([-.40, -.250, .30]); HI = np.array([.40, .470, 1.56])
+    FILL = ("YX_Body", "YX_Head", "YX_Bodice", "YX_Collar", "YX_Belt", "YX_Skirt", "YX_Sleeve", "YX_Train")                # closes the space between body and cloth in every horizontal slice
+    REST = ("YX_Hand", "YX_Under", "YX_Bow", "YX_Stars", "YX_Piping", "YX_Choker", "YX_Streamer", "YX_Petticoat")
+
+    def __init__(self):
+        from scipy.ndimage import distance_transform_edt as edt, gaussian_filter, label
+        import yx_shape; n = np.ceil((self.HI - self.LO) / self.H).astype(int); A, R = np.zeros(n, bool), np.zeros(n, bool)
+        for o in bpy.data.objects:
+            if o.type != "MESH" or not o.name.startswith(self.FILL + self.REST): continue
+            V = get_co(o.data)
+            if o.name == "YX_Head": V = yx_shape.warp((V - [0, 0, CHIN_Z]) * 1e3) * 1e-3 + [0, 0, CHIN_Z]
+            i = np.floor((self.samples(o.data, V) - self.LO) / self.H).astype(int); i = i[((i >= 0) & (i < n)).all(1)]; A[tuple(i.T)] = True
+            if o.name.startswith(self.FILL): R[tuple(i.T)] = True
+        out, _ = label(~A); A |= out != out[0, 0, 0]                            # closed volumes
+        X, Y = np.meshgrid(*(self.LO[k] + (np.arange(n[k]) + .5) * self.H for k in (0, 1)), indexing="ij"); r = np.hypot(X, Y + .01); a = np.arctan2(X, -(Y + .01)); na = 720; ia = ((a + np.pi) / (2 * np.pi) * na).astype(int) % na
+        for k in range(n[2]):
+            m = R[:, :, k]
+            if not m.any(): continue
+            e = np.zeros(na); np.maximum.at(e, ia[m], r[m]); w = 5; e = np.max([np.roll(e, j) for j in range(-w, w + 1)], 0); e = np.min([np.roll(e, j) for j in range(-w, w + 1)], 0); A[:, :, k] |= r < e[ia] - self.H * .5          # small gaps between samples are bridged
+        D = (edt(~A) - edt(A)).astype(np.float32) * self.H; self.D = D; self.G = np.stack(np.gradient(gaussian_filter(D, 1.6), self.H), -1).astype(np.float32); self.n = n
+
+    @staticmethod
+    def samples(me, V, d=.0022):
+        """Points on the surface, denser than the grid."""
+        me.calc_loop_triangles(); T = np.empty(len(me.loop_triangles) * 3, np.int32); me.loop_triangles.foreach_get("vertices", T); T = T.reshape(-1, 3); a, b, c = V[T[:, 0]], V[T[:, 1]], V[T[:, 2]]; l = np.max([np.linalg.norm(b - a, axis=1), np.linalg.norm(c - a, axis=1), np.linalg.norm(c - b, axis=1)], 0); q = np.clip(np.ceil(l / d), 1, 60).astype(int); out = [V]
+        for k in np.unique(q):
+            m = q == k; i, j = np.meshgrid(np.arange(k + 1), np.arange(k + 1), indexing="ij"); f = i + j <= k; u, v = i[f] / k, j[f] / k; out.append((a[m][:, None] * (1 - u - v)[None, :, None] + b[m][:, None] * u[None, :, None] + c[m][:, None] * v[None, :, None]).reshape(-1, 3))
+        return np.vstack(out)
+
+    def at(self, P):
+        """distance and outward direction"""
+        from scipy.ndimage import map_coordinates as mc
+        q = ((P - self.LO) / self.H - .5).T; d = mc(self.D, q, order=1, mode="nearest"); g = np.stack([mc(self.G[..., j], q, order=1, mode="nearest") for j in range(3)], -1); return d, unit(g)
+
+
+def settle(H, sh, gap, top=1.475, sigma=.016, rank=None, only=None):
+    """Lifts whole cross sections of every strand until all their points are gap metres outside of the shell; the lift is spread along the strand,
+    so that it hangs in one taut bow over collar bone and collar.  Above `top` the strand stays where it was drawn."""
+    worst = 0; more = lambda F: np.concatenate([F, .5 * (F + np.roll(F, -1, 1)), .5 * (F + F[np.minimum(np.arange(len(F)) + 1, len(F) - 1)]), .5 * (F + F[np.maximum(np.arange(len(F)) - 1, 0)])], 1)          # points between the vertices too: folds must not poke through wide faces
+    for k, (e, n, m) in enumerate(H.ix):
+        if only and not only(H.K[k]): continue
+        V = H.V[e].reshape(n, m, 3); F = final(V); w = smoothstep(top, top - .045, F[..., 2].mean(1)); g0 = gap + (rank[k] if rank is not None else 0)
+        if w.max() <= 0: continue
+        M = 4 * m; d, _ = sh.at(more(F).reshape(-1, 3))
+        if d.reshape(n, M).min(1)[w > .02].min(initial=9) > g0: continue
+        L = arclen(F.mean(1)); K = np.exp(-.5 * ((L[:, None] - L[None]) / sigma) ** 2); K /= K.sum(1, keepdims=True); J = np.abs(L[:, None] - L[None]) < .012; Q = np.zeros((n, 3))
+        for it in range(26):
+            F = more(final(V + Q[:, None])); d, g = sh.at(F.reshape(-1, 3)); d = d.reshape(n, M); j = d.argmin(1); r = np.arange(n); need = np.maximum(g0 + .0004 - d[r, j], 0) * w; worst = max(worst, float(need.max())) if it == 0 else worst
+            if need.max() < 1e-5: break
+            step = g.reshape(n, M, 3)[r, j] * need[:, None]
+            if it < 20: s_ = K @ step; f = (step * step).sum(1) / np.maximum((s_ * step).sum(1), 1e-12); a = np.where(need > 1e-6, np.clip(f, 1, 3), 1); a = np.where(J, a[None], 1).max(1); s_ = s_ * (K @ a)[:, None]; Q = Q + s_ * w[:, None]
+            else: Q = Q + step
+        if n > 8: Z = K @ Q; B = K @ K; Q = Q * .35 + Z * .65
+        for it in range(6):
+            F = more(final(V + Q[:, None])); d, g = sh.at(F.reshape(-1, 3)); d = d.reshape(n, M); j = d.argmin(1); r = np.arange(n); need = np.maximum(g0 - d[r, j], 0) * w
+            if need.max() < 2e-4: break
+            st = g.reshape(n, M, 3)[r, j] * need[:, None]; k3 = np.exp(-.5 * ((L[:, None] - L[None]) / .007) ** 2); k3 /= k3.sum(1, keepdims=True); Q = Q + np.where((need > 0)[:, None], .5 * st, 0) + k3 @ st
+        H.V[e] = (V + Q[:, None]).reshape(-1, 3); g = H.guides[k]; H.guides[k] = g + Q[: len(g)]
+    return worst
+
+
 def build(M):
     global TRAIN, RNG, HEAD
     h = bpy.data.objects["YX_Head"].data; rg = np.empty(len(h.vertices), np.float32); h.attributes["region"].data.foreach_get("value", rg); HEAD = BVHTree.FromPolygons([tuple(v) for v in get_co(h)], [tuple(p.vertices) for p in h.polygons if max(rg[i] for i in p.vertices) < .5]); TRAIN = train_tree(); RNG = np.random.default_rng(20); ol, mat = M["ol_hair"], M["hair"]; O = []
     cap = build_cap(); fr, side = build_fringe(); back, inner, fly = build_long(); locks, sweep = build_locks(back.tree()); arc = build_arc(BVHTree.FromPolygons([tuple(v) for v in np.vstack(fr.V + back.V)], fr.F + [tuple(i + fr.n for i in f) for f in back.F]))
     for h in (back, inner, fly): h.K = [back_clump(final(g)) for g in h.guides]
+    sh = Shell(); short = lambda c: c == 0; w = {"locks": settle(locks, sh, .0070, 1.485, .020, rank=[.0011 * (j % 5) for j in range(locks.s)])}
+    for h, name, gap in ((back, "back", .0085), (inner, "inner", .0070), (fly, "fly", .0070), (sweep, "sweep", .0085)): w[name] = settle(h, sh, gap, 1.440, .024)
+    print("lifted by up to mm", {k: round(v * 1e3, 1) for k, v in w.items()})
     for h, name, th in ((cap, "L08_CrownBase", .00001), (fr, "L01_Fringe", .00036), (side, "L02_SideFringe", .00036), (locks, "L03_FrontLocks", .00036), (back, "L04_BackMantle", .00034), (inner, "L04_BackInner", .00001), (fly, "L05_Flyaway", .00026), (sweep, "L05_Sweep", .00030), (arc, "L06_TopArc", .00036)): O.append(h.make("YX_Hair_" + name, mat, ol, th))
     if LOD == 1: json.dump(bundles((locks, back, inner, fly, sweep)), open(ROOT + "/scripts/data/hair_bundles.json", "w"), indent=1); json.dump({n: [np.round(g[:: max(len(g) // 11, 1)], 4).tolist() for g in h.guides] for h, n in ((side, "L02"), (locks, "L03"), (back, "L04"), (fly, "L05"), (sweep, "L05S"), (arc, "L06"))}, open(ROOT + "/scripts/data/hair_guides.json", "w")); return O

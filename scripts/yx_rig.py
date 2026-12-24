@@ -30,7 +30,7 @@ def obj(n): return bpy.data.objects.get(n)
 # ------------------------------------------------------------------ joints
 def fit_joints(V, vs):
     """Head and tail of every bone of the base rig, carried to the finished body by a weighted similarity fit of its surroundings."""
-    D = np.load(HERE + "/data/mh_rig.npz"); n = [str(k) for k in D["names"]]; B = D["basis"][vs].astype(float); W = D["W"][vs].astype(float); W = W / W.sum(1, keepdims=True); zo = D["basis"][:, 2].min() + .8245; J = {}
+    ok = vs >= 0; V, vs = V[ok], vs[ok]; D = np.load(HERE + "/data/mh_rig.npz"); n = [str(k) for k in D["names"]]; B = D["basis"][vs].astype(float); W = D["W"][vs].astype(float); W = W / W.sum(1, keepdims=True); zo = D["basis"][:, 2].min() + .8245; J = {}
     def carry(p, ks, r):
         p = p + [0, 0, zo]; w = np.exp(-(np.linalg.norm(B - p, axis=1) / r) ** 2) * (.02 + W[:, [n.index(k) for k in ks]].sum(1)); w = w / w.sum(); a, b = (B * w[:, None]).sum(0), (V * w[:, None]).sum(0); H = ((B - a) * w[:, None]).T @ (V - b); U, S, T = np.linalg.svd(H); d = np.diag([1, 1, np.sign(np.linalg.det(T.T @ U.T))]); R = T.T @ d @ U.T
         s = (S * np.diag(d)).sum() / (w * ((B - a) ** 2).sum(1)).sum(); return R @ (p - a) * s + b
@@ -40,13 +40,26 @@ def fit_joints(V, vs):
     return J
 
 
+def hand_joints():
+    """Wrist and finger joints of the modelled hands (yx_hand)."""
+    H = np.load(WORK + "/hand_cache.npz"); return {str(k): (v[0], v[1]) for k, v in zip(H["jn"], H["jv"])}
+
+
+def hand_weights(W, ix, lower=None):
+    """Rows of the modelled hands and lower arms; the arm of the base mesh above them has no share in the hand."""
+    H = np.load(WORK + "/hand_cache.npz"); nm = [str(k) for k in H["names"]]
+    for S in ("left", "right"):
+        c = [ix[S + k] for k in nm]; a = W[:, c[1:]].sum(1); W[:, c[0]] += a; W[:, c[1:]] = 0; i = H["idx_" + S]; W[i] = 0; W[np.ix_(i, c)] = H["W_" + S]
+    return W
+
+
 def slice_centre(V, w, z, h=.010):
     m = (np.abs(V[:, 2] - z) < h) & (w > .5); q = V[m]; return (q.min(0) + q.max(0)) / 2
 
 
 def skeleton(V, vs, Wb, names):
     """-> dict bone: (head, tail, parent)"""
-    J = fit_joints(V, vs); B = {}; ix = {k: i for i, k in enumerate(names)}
+    J = fit_joints(V, vs); J.update(hand_joints()); B = {}; ix = {k: i for i, k in enumerate(names)}
     for k, h, t in (("hips", (0, -.022, .945), 1.035), ("spine", (0, -.024, 1.035), 1.135), ("chest", (0, -.028, 1.135), 1.240), ("upperChest", (0, -.014, 1.240), 1.385), ("neck", (0, .010, 1.385), 1.452), ("head", (0, .006, 1.452), 1.660)): B[k] = [np.array(h, float), np.array((0, h[1], t), float)]
     for a, b in (("hips", "spine"), ("spine", "chest"), ("chest", "upperChest"), ("upperChest", "neck"), ("neck", "head")): B[a][1] = B[b][0].copy()
     for S, sx in (("left", 1), ("right", -1)):
@@ -345,7 +358,7 @@ def skin(rig, C):
         cr = np.zeros(len(c), int); cr[rg] = cl
         for k in np.unique(cr):
             m = cr == k
-            if k in by_id: W[m] = Q.chain(c[m], C, [by_id[k]] + nbr.get(by_id[k], []), H[m], max(sig, .04), own=.75)
+            if k in by_id: W[m] = Q.chain(c[m], C, [by_id[k]] + ([] if by_id[k].startswith("hair_front") else nbr.get(by_id[k], [])), H[m], max(sig, .04), own=.75)
             elif short:
                 for S_, q in (("L", m & left), ("R", m & ~left)):
                     if q.any(): W[q] = Q.chain(c[q], C, [a for a in short if not a.startswith("hair_side") or a.endswith(S_)], H[q], sig)
@@ -374,6 +387,7 @@ def skin(rig, C):
     def f_sleeve(P, k):
         """Bell of the sleeve: the lower half hangs on its three ribs, the upper half rides on the forearm."""
         m = mid(P); W = f_arm(m, k); X, i, j = Q.pattern(C, [f"sleeve_{k}{i}" for i in range(3)], DS["sleeve"] * (mir if k == "R" else 1), CUT["sleeve"], m, W); a, _, b = CUT["sleeve"]; e = DS["sleeve"].shape[1] * .23; r = CUT["row"]; g = (smoothstep(a - e, a - 2, j) * smoothstep(b + e, b + 2, j) * smoothstep(r - 3, r + 6, i))[:, None]; return both("YX_Sleeve_" + k, W * (1 - g) + X * g)
+    SEWN = ["YX_TrainSide_L", "YX_TrainSide_R", "YX_TrainOverlay_L", "YX_TrainOverlay_R", "YX_Streamer_L", "YX_Streamer_R", "YX_TrainBack"]
     R = {}
     def put(name, W, it=0, rigid=False):
         o = obj(name)
@@ -386,6 +400,10 @@ def skin(rig, C):
     for o in sorted([o for o in bpy.data.objects if o.type == "MESH" and o.name.startswith("YX_")], key=lambda o: o.name.startswith(("YX_Piping", "YX_Stars"))):          # cloth first, then what is sewn to it
         n = o.name; P = get_co(o.data)
         if n == "YX_Body": put(n, WB)
+        elif n == "YX_HandNails":
+            H = np.load(WORK + "/hand_cache.npz"); W = np.zeros((len(P), N)); k = len(H["nail_left"]); nm = [str(q) for q in H["names"]][1:]
+            for S, a in (("left", 0), ("right", k)): W[a:a + k, [ix[S + q] for q in nm]] = H["nail_" + S]
+            put(n, W)
         elif n == "YX_Head": put(n, head_w(P))
         elif n.startswith(("YX_Iris", "YX_EyeLight")): put(n, Q.one(len(P), ("left" if n.endswith("L") else "right") + "Eye"))
         elif n.startswith(("YX_Eye", "YX_Lash", "YX_Brow", "YX_Teeth", "YX_Tongue", "YX_Hair_L08")): put(n, Q.one(len(P), "head"))
@@ -410,8 +428,8 @@ def skin(rig, C):
         elif n == "YX_Piping_TrainBack": put(n, follow(P, ["YX_TrainBack"]))
         elif n.startswith("YX_TrainSide_"): put(n, f_side(P, n[-1]))
         elif n.startswith(("YX_TrainLining_", "YX_TrainOverlay_")): put(n, both(n, f_train(mid(P), n[-1])))
-        elif n.startswith("YX_Piping_Train"): put(n, follow(P, ["YX_TrainSide_L", "YX_TrainSide_R", "YX_TrainOverlay_L", "YX_TrainOverlay_R"]))
-        elif n == "YX_Stars_Train": put(n, follow(P, ["YX_TrainSide_L", "YX_TrainSide_R", "YX_TrainOverlay_L", "YX_TrainOverlay_R", "YX_Streamer_L", "YX_Streamer_R"]), rigid=True)
+        elif n.startswith("YX_Piping_Train"): put(n, follow(P, SEWN))
+        elif n == "YX_Stars_Train": put(n, follow(P, SEWN), rigid=True)
         elif n.startswith("YX_Streamer"): put(n, both(n, Q.chain(mid(P), C, ["streamer_" + n[-1]], Q.one(len(P) // 2, "hips"), .05)))
         elif n.startswith("YX_Boot"):
             W = np.zeros((len(P), N))
@@ -439,7 +457,7 @@ def neck_blend(P, Q):
 def body_weights(o, V, vs, Q):
     D = np.load(HERE + "/data/mh_rig.npz"); W0 = D["W"][vs].astype(float); W = np.zeros((len(vs), Q.n))
     for i, k in enumerate(D["names"]): W[:, Q.ix[MAP[str(k)]]] += W0[:, i]
-    W /= np.maximum(W.sum(1, keepdims=True), 1e-9); fing = [i for i, n in enumerate(Q.names) if any(z in n for z in ("Thumb", "Index", "Middle", "Ring", "Little"))]; soft = diffuse(W, o.data, 8); f = np.clip(W[:, fing].sum(1) * 3, 0, 1)[:, None]; W = soft * (1 - f) + W * f
+    W[vs < 0] = 0; W = hand_weights(W, Q.ix); W /= np.maximum(W.sum(1, keepdims=True), 1e-9); fing = [i for i, n in enumerate(Q.names) if any(z in n for z in ("Thumb", "Index", "Middle", "Ring", "Little"))]; soft = diffuse(W, o.data, 8); f = np.clip(W[:, fing].sum(1) * 3, 0, 1)[:, None]; W = hand_weights(soft * (1 - f) + W * f, Q.ix)
     # spine by height: the base rig puts its joints elsewhere on this figure
     z = V[:, 2]; tr = [Q.ix[k] for k in TORSO + ("head",)]; t = W[:, tr].sum(1); S = np.zeros_like(W); e = [("hips", None, 1.035), ("spine", 1.035, 1.135), ("chest", 1.135, 1.240), ("upperChest", 1.240, None)]
     for k, lo, hi in e: S[:, Q.ix[k]] = (smoothstep(lo - .045, lo + .045, z) if lo else 1) * (1 - (smoothstep(hi - .045, hi + .045, z) if hi else 0))
@@ -488,7 +506,7 @@ def armature(B, C):
 
 
 def run():
-    b = obj("YX_Body"); V = get_co(b.data); vs = np.load(WORK + "/body_cache.npz")["vs"]; D = np.load(HERE + "/data/mh_rig.npz"); W = D["W"][vs].astype(float); W /= W.sum(1, keepdims=True); names = [MAP[str(k)] for k in D["names"]]
+    b = obj("YX_Body"); V = get_co(b.data); vs = np.load(WORK + "/body_cache.npz")["vs"]; D = np.load(HERE + "/data/mh_rig.npz"); names = [MAP[str(k)] for k in D["names"]]; W = D["W"][vs].astype(float); W[vs < 0] = 0; W = hand_weights(W, {k: i for i, k in enumerate(names)}); W /= W.sum(1, keepdims=True)
     B = skeleton(V, vs, W, names); C, links = chains(); rig = armature(B, C); R, HS = skin(rig, C)
     for o in [o for o in bpy.data.objects if o.type == "MESH" and o.name.startswith("YX_")]:
         m = o.modifiers.get("YX_Armature") or o.modifiers.new("YX_Armature", "ARMATURE"); m.object = rig; o.modifiers.move(o.modifiers.find("YX_Armature"), 0); o.parent = rig
