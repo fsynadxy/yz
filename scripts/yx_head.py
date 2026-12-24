@@ -45,7 +45,7 @@ def proxy_normals(ph, t):
 
 # ------------------------------------------------------------------ head
 def build_head():
-    M = T.build(levels=1 if LOD > 1 else 2)
+    M = T.build(levels=2)
     P, F, par = M["co"].copy(), [list(f) for f in M["faces"]], M["param"].copy()
     N0 = len(P)
     n_base, n_ell, _ = proxy_normals(par[:, 0], par[:, 1])
@@ -91,7 +91,7 @@ def build_head():
     for f in EF: F.append([i + k0 for i in (f if sgn > 0 else f[::-1])])
     nEar = len(P)
     # ---- mouth interior (half), open at the centre line
-    ML = M["loops"]["mouth"][-1]; k = len(ML)
+    ML = M["loops"]["mouth"][-1]; k = len(ML); mos = {int(i): (j / (k - 1), 0) for j, i in enumerate(ML)}; nr_ = 0
     prev = ML
     a = np.linspace(0, np.pi, k)
     for dy, hw, hh, dz in ((0.8, 7.2, 0.12, 0), (3.2, 9.0, 1.6, 0), (9, 14.5, 6.5, -0.5), (20, 17.0, 9.0, -1.0), (31, 13.5, 8.0, -1.0), (37, 6.0, 4.0, 0.5)):
@@ -105,6 +105,7 @@ def build_head():
                 y0 = np.interp(x, [0, 20], [-81, -72])
                 q = np.array([x, y0 + dy, zz])
             ring.append(add(q, (0.10 + 0.05 * q[0] / 17, 0.90 + 0.06 * (j / (k - 1))), 3, (0, -1, 0), (0, -1, 0)))
+        nr_ += 1; mos.update({i: (j / (k - 1), nr_) for j, i in enumerate(ring)})
         for i in range(k - 1): F.append([prev[i], ring[i], ring[i + 1], prev[i + 1]][::-1])
         prev = ring
     # close the throat
@@ -123,7 +124,7 @@ def build_head():
     off = ~on
     mir = lambda A, s: np.vstack([A, A[off] * np.array(s)])
     P2 = mir(P, (-1, 1, 1)); nb2 = mir(nb, (-1, 1, 1)); ne2 = mir(ne, (-1, 1, 1))
-    keep = region[off] == 1                                 # both ears share one island
+    keep = (region[off] == 1) | (region[off] == 3)           # both ears, both halves of the mouth share one island
     u2 = np.vstack([uv, np.c_[np.where(keep, uv[off][:, 0], 1 - uv[off][:, 0]), uv[off][:, 1]]])
     rg2 = np.r_[region, region[off]]; prm2 = np.vstack([prm, prm[off] * np.array([-1, 1])])
     F2 = F + [[int(mp[i]) for i in f][::-1] for f in F]
@@ -148,11 +149,13 @@ def build_head():
     N3 = unit(tn * (1 - w)[:, None] + blend * w[:, None])
     me.normals_split_custom_set_from_vertices(N3.tolist())
     set_attr(me, "region", rg2)
+    mo = np.full((N, 2), -1.0); mo[list(mos)] = list(mos.values()); mo = np.vstack([mo, mo[off]]); set_attr(me, "mo_s", mo[:, 0]); set_attr(me, "mo_r", mo[:, 1])          # slit of the mouth: 0 upper centre .. .5 corner .. 1 lower centre; ring 0 = lip line, 1 - 6 inside
     ow = np.where(rg2 >= 2, 0.0, 1.0)
     eq = np.zeros(len(P)); eq[earq] = 1; ow = np.where(np.r_[eq, eq[off]] > 0, 0.0, ow); ow = np.where((rg2 == 0) & (P2[:, 2] < -27.6), 0.0, ow)          # no contour shell inside of the ear and in the overlap with the body
     ax = np.abs(P2[:, 0]); fz = P2[:, 2]
     front = P2[:, 1] < -12; E_ = T.eye_curve(np.linspace(0, 1, 260, endpoint=False)); from scipy.spatial import cKDTree; from yx_ear import _inside; near = np.flatnonzero((rg2 == 0) & front & (np.abs(fz - 78) < 16)); q_ = np.c_[ax[near], fz[near]]
     d_ = cKDTree(E_).query(q_)[0]; d_[_inside(q_, E_)] = 0; r0 = np.interp(ax[near], [T.EYE_X - 6, T.EYE_X + 8], [5.5, .5]); ow[near] = np.clip((d_ - r0) / 1.8, 0, 1) * ow[near]                                    # thins out towards the rim of the eye
+    ow = np.where((rg2 == 0) & front, ow * smoothstep(4.0, 7.5, np.hypot(ax - T.EYE_X - 21.5, (fz - 80.5) * 1.1)), ow)
     mx = np.hypot(np.maximum(ax - 6.5, 0), (fz - 29.6) * 1.3); ow = np.where((rg2 == 0) & front, np.clip((mx - .45) / 1.6, 0, 1) * ow, ow)              # and towards the mouth line
     vg = obj.vertex_groups.new(name="OL")
     for i, w0 in enumerate(ow):

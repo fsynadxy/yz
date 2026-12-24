@@ -1,8 +1,11 @@
-import {NodeIO} from '@gltf-transform/core'; import {ALL_EXTENSIONS, EXTMeshoptCompression} from '@gltf-transform/extensions'; import {dedup, prune, weld, reorder, quantize, textureCompress} from '@gltf-transform/functions'; import {MeshoptEncoder, MeshoptDecoder} from 'meshoptimizer'; import sharp from 'sharp'; import fs from 'fs';
+import {NodeIO} from '@gltf-transform/core'; import {ALL_EXTENSIONS, EXTMeshoptCompression} from '@gltf-transform/extensions'; import {dedup, prune, weld, reorder, resample, quantize, textureCompress} from '@gltf-transform/functions'; import {MeshoptEncoder, MeshoptDecoder} from 'meshoptimizer'; import sharp from 'sharp'; import fs from 'fs';
 await MeshoptEncoder.ready; await MeshoptDecoder.ready;
 const io=new NodeIO().registerExtensions(ALL_EXTENSIONS).registerDependencies({'meshopt.encoder':MeshoptEncoder,'meshopt.decoder':MeshoptDecoder});
 const d=await io.read(process.argv[2] || '../../export/Yinxing_v1_realtime.glb');
-await d.transform(dedup(),prune({keepAttributes:true}),weld(),reorder({encoder:MeshoptEncoder}),quantize({quantizePosition:16,quantizeNormal:10,quantizeTexcoord:14,quantizeColor:8}),textureCompress({encoder:sharp,targetFormat:'webp',quality:92,resize:[2048,2048]}));
+// hair and cloth are simulated in the viewer, their baked tracks are not needed there
+for (const a of d.getRoot().listAnimations()) for (const c of a.listChannels()) if (/^(hair|acc|skirt|train|streamer|bow|sleeve|choker)_/.test(c.getTargetNode()?.getName() || '')) { const q = c.getSampler(); c.dispose(); q.dispose(); }
+let n = 0; for (const m of d.getRoot().listMeshes()) for (const p of m.listPrimitives()) n += p.getIndices().getCount() / 3; fs.writeFileSync('tris.txt', String(n));
+await d.transform(resample(), dedup(),prune({keepAttributes:true}),weld(),reorder({encoder:MeshoptEncoder}),quantize({quantizationVolume:'scene',quantizePosition:16,quantizeNormal:10,quantizeTexcoord:14,quantizeColor:8}),textureCompress({encoder:sharp,targetFormat:'webp',quality:92,resize:[2048,2048]}));
 d.createExtension(EXTMeshoptCompression).setRequired(true).setEncoderOptions({method:EXTMeshoptCompression.EncoderMethod.QUANTIZE});
 await io.write('viewer.glb',d); console.log('viewer.glb',(fs.statSync('viewer.glb').size/1e6).toFixed(2),'MB');
 const S = {}, T = process.argv[3] || '../../textures/src';                         // skin without the shadows of clothes and hair, for the inspection views

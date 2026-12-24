@@ -80,11 +80,11 @@ if "body" in MODE:
     I = np.where(cov.ravel())[0]; Pp = pos.reshape(-1, 3)[I]; Nn = nor.reshape(-1, 3)[I]; Nn /= np.maximum(np.linalg.norm(Nn, axis=1, keepdims=True), 1e-9); S = scene(lambda q: not q.startswith(("YX_Lash", "YX_Brow", "YX_Stars", "YX_Body", "YX_Hair", "YX_Acc", "YX_Eye", "YX_Iris"))); nh = Nn.copy(); nh[:, 2] = 0; up = np.array([0, 0, 1.0], np.float32) + nh * 2.1; up /= np.linalg.norm(up, axis=1, keepdims=True); hit = np.zeros(len(I), np.float32); K = 9
     for j in range(K): r = S.run((Pp + Nn * 1.2e-3).astype(np.float32), (up + rng.normal(size=3) * .030).astype(np.float32), query="DISTANCE"); hit += (r < .15)
     sh = np.zeros(n * n, np.float32); sh[I] = hit / K; sh = cv2.GaussianBlur(sh.reshape(n, n), (0, 0), 1.3); az = np.arctan2(pos[..., 0], -pos[..., 1] - .02); hem = .859 + .0045 * np.cos(az * 9 + .6) + .003 * np.cos(az * 17 + 2); th = np.clip((pos[..., 2] - hem) / .0035, 0, 1); leg = cov & (pos[..., 2] < .96) & (np.abs(pos[..., 0]) < .178); sh = np.where(leg, cv2.GaussianBlur(np.where(leg, th, 0).astype(np.float32), (0, 0), .9), sh); lin = np.where(col <= .0031308, col * 12.92, 1.055 * np.maximum(col, 1e-6) ** (1 / 2.4) - .055); SHADE = 1 - .85 * sh[..., None] * (1 - np.array([.925, .855, .905]))
-    # the trunk under the base suit is the unpainted blank of the figure (pale lavender) with a fine seam line; it always lies inside of the suit
+    # lining: under the underwear the body carries the colour of the cloth, so that nothing can flash through when the figure moves
     from yx_parts import suit_top
     px_, py_, pz_ = pos[..., 0], pos[..., 1], pos[..., 2]; hi = suit_top(np.degrees(np.abs(np.arctan2(px_, -(py_ + .030))))) - .007; lo = .925 - .039 * np.exp(-(px_ / .036) ** 2)
-    e = np.where(cov, np.minimum(np.minimum(pz_ - lo, hi - pz_), (.30 - arm) * .10), -1.0).astype(np.float32); bl = np.clip(e / .0016 + .5, 0, 1)[..., None]; seam = np.exp(-(e / .0011) ** 2)[..., None] * .45
-    lin = lin * (1 - bl) + np.array([.918, .900, .950]) * bl; lin = lin * (1 - seam) + np.array([.735, .690, .790]) * seam
+    e = np.where(cov, np.minimum(np.minimum(pz_ - lo, hi - pz_), (.30 - arm) * .10), -1.0).astype(np.float32); bl = np.clip(e / .0016 + .5, 0, 1)[..., None]
+    lin = lin * (1 - bl) + np.array([.955, .930, .955]) * bl
     def paint(im, path):
         """pencil marks on clavicles and knees, bleed past the islands, save"""
         z = pos[..., 2]; x = pos[..., 0]; y = pos[..., 1]; ax = np.abs(x)                                                      # pencil marks: clavicles, knees

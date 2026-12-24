@@ -7,3 +7,4 @@ __pycache__/
 node_modules/
 tools/viewer/viewer.glb
 tools/viewer/skins.json
+tools/viewer/tris.txt

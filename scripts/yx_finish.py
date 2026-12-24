@@ -4,7 +4,7 @@ outliner structure, hair guide curves for the rigging stage, cameras that match 
 viewport and scene settings, a note in the text editor, packed textures, save as Yinxing_v1_master.blend."""
 import sys, os, json
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import yx_mat, yx_shape
+import yx_mat
 from yx_common import *
 
 FILE = sys.argv[1] if len(sys.argv) > 1 and sys.argv[1].endswith(".blend") else ROOT + "/Yinxing_v1_master.blend"
@@ -22,13 +22,13 @@ def structure():
         c = next(q for q in bpy.data.collections if q.get("yx_part") == k)
         for u in list(o.users_collection): u.objects.unlink(o)
         c.objects.link(o)
-    keep = [q for q in bpy.data.collections if "yx_part" in q]; keep = sorted(keep, key=lambda q: q["yx_step"]) + [coll("YX_HairGuides"), coll("YX_Cameras")]
+    keep = [q for q in bpy.data.collections if "yx_part" in q]; keep = sorted(keep, key=lambda q: q["yx_step"]) + [coll("YX_Rig"), coll("YX_Cameras")]
     for c in keep:
         for p in [s.collection] + list(bpy.data.collections):
             if c.name in p.children: p.children.unlink(c)
         root.children.link(c)
     for c in [q for q in bpy.data.collections if q != root and q not in keep and not q.all_objects]: bpy.data.collections.remove(c)
-    bpy.data.collections["YX_HairGuides"].color_tag = "COLOR_04"; bpy.data.collections["YX_Cameras"].color_tag = "COLOR_08"
+    bpy.data.collections["YX_Rig"].color_tag = "COLOR_04"; bpy.data.collections["YX_Cameras"].color_tag = "COLOR_08"
     # the skin follows the outliner without any script: drivers read the visibility of the collections (monitor and eye icon)
     vl = bpy.context.view_layer; part = {c["yx_part"]: c for c in keep if "yx_part" in c}; yx_mat.scene_light();
     for prop, ks, ex in (("yx_open", [k for k in part if k != "Body"], None),):
@@ -39,17 +39,6 @@ def structure():
         if not d.is_simple_expression: print("driver needs scripts:", prop)
     m = yx_mat.toon("YX_M_Clay", "#D9D4DC", shade="#B9B1C2", deep="#8F869C", ao=False, th=.50, soft=.34, dth=.24, dsoft=.2, rim=.10); m.use_fake_user = True
     t = bpy.data.texts.get("YX_部件面板.py") or bpy.data.texts.new("YX_部件面板.py"); t.clear(); t.write(open(HERE + "/yx_panel.py").read()); t.use_module = True; exec(compile(t.as_string(), "yx_panel", "exec"), {"__name__": "__main__"})
-
-
-def guides():
-    """Centre lines of the clumps (root -> tip, 12 points) as hidden poly curves: ready for spring bones."""
-    purge("YX_Guide")
-    for k, L in json.load(open(HERE + "/data/hair_guides.json")).items():
-        cu = bpy.data.curves.new("YX_Guide_" + k, "CURVE"); cu.dimensions = "3D"
-        for P in L:
-            P = (yx_shape.warp((np.array(P) - [0, 0, CHIN_Z]) * 1e3, True) * 1e-3 + [0, 0, CHIN_Z]).tolist(); sp = cu.splines.new("POLY"); sp.points.add(len(P) - 1); sp.points.foreach_set("co", [v for p in P for v in (*p, 1.0)])
-        o = bpy.data.objects.new("YX_Guide_" + k, cu); coll("YX_HairGuides").objects.link(o); o.hide_render = True
-    bpy.data.collections["YX_HairGuides"].hide_render = True; lc = bpy.context.view_layer.layer_collection.children["银星_Yinxing"].children["YX_HairGuides"]; lc.hide_viewport = True
 
 
 def cameras():
@@ -63,17 +52,18 @@ def settings():
     try: s.eevee.taa_render_samples = 64; s.eevee.taa_samples = 16
     except Exception as e: print("eevee", e)
     s.cycles.samples = 48
-    t = bpy.data.texts.get("银星_说明") or bpy.data.texts.new("银星_说明"); t.clear(); t.write("""银星 / Yinxing  v1  静态建模母版（未绑定）
+    t = bpy.data.texts.get("银星_说明") or bpy.data.texts.new("银星_说明"); t.clear(); t.write("""银星 / Yinxing  v1  绑定母版（骨骼、权重、表情）
 
 单位 1 = 1 米，Z 轴向上，角色面朝 -Y，角色左侧为 +X，头发顶端 1.70 米。
 材质全部为自发光卡通着色，不需要灯光。主光方向 = 场景自定义属性 yx_light（指向光源的世界向量）。
 描边 = 每个物体上的 YX_Outline（实体化修改器，反转法线）。
-大纲从 00_裸模 开始，按穿着顺序每件一个集合：贴身打底、衣身、短裙、腰带、翻领、宽袖、外摆、靴、颈带、头发、发饰。
-点集合的眼睛就能取下这一件；裸模在衣服里面是完整的，没有镂空。只留 00_裸模 时不带任何衣物饰品，保持上色。
+大纲从 00_底模 开始，按穿着顺序每件一个集合：衣身、短裙、腰带、翻领、宽袖、外摆、靴、颈带、头发、发饰。
+点集合的眼睛就能取下这一件；底模穿普通内衣（抹胸和短裤），在衣服里面是完整的。
+骨架 = YX_Rig：54 根人形骨骼（VRM / Unity 命名，含手指和眼睛），其余为头发、裙、袖、外摆、缎带、链饰的骨链，自定义属性 yx_spring = 1。
+表情 = 脸部各物体上同名的形态键，用 N 面板 > 银星 > 表情 一起推动。动作 = 动作编辑器里的 待机、挥手、行礼、说话。
 N 面板 > 银星：逐件穿脱、单独查看、素模材质、布线、描边（面板代码 = 文本 YX_部件面板.py，没有出现时点运行脚本）。
 场景属性 yx_open：取下任何一件后变为 1，去掉衣服和头发留下的烘焙阴影。由驱动器跟随大纲，不需要运行脚本。
 头发物体名对应设定集 L01-L08。顶点属性 LAO / RING / STRAND / HL 是烘焙用数据。
-YX_HairGuides 是每一束头发的中心线，留给下一阶段的骨骼与弹簧。
 脚本化重建方法见仓库 README。
 """)
     for sc in bpy.data.screens:
@@ -103,7 +93,7 @@ def save():
     bpy.ops.wm.save_as_mainfile(filepath=FILE, compress=True)
 
 
-structure(); guides(); cameras(); tidy(); settings(); save(); tri = 0
+structure(); cameras(); tidy(); settings(); save(); tri = 0
 for o in bpy.data.objects:
     if o.type == "MESH": o.data.calc_loop_triangles(); tri += len(o.data.loop_triangles)
 print("saved", os.path.basename(FILE), round(os.path.getsize(FILE) / 1e6, 1), "MB  objects", len([o for o in bpy.data.objects if o.type == "MESH"]), " triangles", tri, " images", [i.name for i in bpy.data.images if i.packed_file is None and i.source == "FILE"])

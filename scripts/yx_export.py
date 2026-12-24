@@ -18,7 +18,7 @@ PBR = {"Gold": ("#C6B49E", .60, .36, .16), "GoldBorder": ("#D6C8B4", .50, .40, .
 TEXS = {"Skin_Head": "T_YX_Skin_Head.png", "MouthInside": "T_YX_Skin_Head.png", "Skin_Body": "T_YX_Skin_Body.png", "EyeWhite": "T_YX_EyeWhite.png", "Iris": "T_YX_Iris.png", "Lash": "T_YX_Lash.png", "Hair": "T_YX_Hair_RT.png", "Petal": "T_YX_Petal.png",
         "ClothWhite": "T_YX_Cloth_White.png", "ClothBodice": "T_YX_Bodice.png", "ClothCollar": "T_YX_Collar.png", "ClothSkirt": "T_YX_Skirt.png", "ClothSleeve": "T_YX_Sleeve.png", "ClothTrain": "T_YX_Train.png", "Lining": "T_YX_Cloth_Dark.png", "Ribbon": "T_YX_Ribbon.png", "BootLeather": "T_YX_Boot.png"}
 from yx_parts import PARTS
-_SUB = {"Body": (("Head", ("Head",)), ("Face", ("Eye", "Iris", "Lash", "Brow", "Teeth", "Tongue")), ("Body", ("Body",))), "Hair": (("Hair_Front", ("Hair_L01", "Hair_L02", "Hair_L03", "Hair_L06")), ("Hair_Back", ("Hair_L04", "Hair_L05", "Hair_L08")))}
+_SUB = {"Body": (("Head", ("Head",)), ("Face", ("Eye", "Iris", "Lash", "Brow", "Teeth", "Tongue")), ("Body", ("Body", "Under"))), "Hair": (("Hair_Front", ("Hair_L01", "Hair_L02", "Hair_L03", "Hair_L06")), ("Hair_Back", ("Hair_L04", "Hair_L05", "Hair_L08")))}
 GROUPS = {}                                                                     # one mesh per garment (yx_parts), so that every piece can be taken off at runtime
 for _k, _n, _pre in PARTS:
     for _g, _p in _SUB.get(_k, ((_k, tuple(q[3:] for q in _pre)),)): GROUPS[_g] = _p
@@ -84,21 +84,18 @@ def baked_light(me, keys, opened=False):
 
 
 def build():
-    C = coll("YX_EXPORT_TMP"); made = []; tris = 0; hair_sheet()
-    src = [q for q in bpy.data.objects if q.name.startswith("YX_") and q.type == "MESH" and q.users_collection and q.users_collection[0].name != "YX_EXPORT_TMP"]; ol = [m for o in src for m in o.modifiers if m.name == "YX_Outline"]
-    for m in ol: m.show_viewport = False
-    try:
-        dg = bpy.context.evaluated_depsgraph_get(); dg.update()
-        for o in src:
-            me = bpy.data.meshes.new_from_object(o.evaluated_get(dg), preserve_all_data_layers=True, depsgraph=dg); q = bpy.data.objects.new("R_" + o.name[3:], me); C.objects.link(q); made.append(q); keys = [m.name.replace("YX_M_", "") if m else "ClothEdge" for m in me.materials]
-            col, col1 = baked_light(me, keys), baked_light(me, keys, True)
-            for nm in [x.name for x in me.attributes if x.name in ("AO", "LAO", "HC", "HL", "Col", "region", "hp", "co0", "RING", "STRAND")]: me.attributes.remove(me.attributes[nm])
-            ca = me.color_attributes.new("Color", "FLOAT_COLOR", "POINT"); ca.data.foreach_set("color", col.ravel()); cb = me.color_attributes.new("ColorOpen", "FLOAT_COLOR", "POINT"); cb.data.foreach_set("color", col1.ravel()); me.color_attributes.active_color = me.color_attributes["Color"]; me.color_attributes.render_color_index = me.color_attributes.active_color_index
-            for i, k in enumerate(keys): me.materials[i] = bpy.data.materials.get("YXR_" + k) or mat(k) if not k.startswith("Outline") else bpy.data.materials.get("YXR_ClothEdge") or mat("ClothEdge")
-            for g in list(q.vertex_groups): q.vertex_groups.remove(g)
-            me.calc_loop_triangles(); tris += len(me.loop_triangles)
-    finally:
-        for m in ol: m.show_viewport = True
+    """Copies of all meshes (weights, shape keys, custom normals kept), joined to one mesh per garment and bound to the rig."""
+    C = coll("YX_EXPORT_TMP"); made = []; tris = 0; hair_sheet(); rig = bpy.data.objects["YX_Rig"]; bones = {b.name for b in rig.data.bones}
+    src = [q for q in bpy.data.objects if q.name.startswith("YX_") and q.type == "MESH" and q.users_collection and q.users_collection[0].name != "YX_EXPORT_TMP"]
+    for o in src:
+        q = o.copy(); q.data = me = o.data.copy(); q.name = "R_" + o.name[3:]; C.objects.link(q); q.parent = None; q.hide_render = q.hide_viewport = False; made.append(q); keys = [m.name.replace("YX_M_", "") if m else "ClothEdge" for m in me.materials]
+        for m in list(q.modifiers): q.modifiers.remove(m)
+        col, col1 = baked_light(me, keys), baked_light(me, keys, True)
+        for nm in [x.name for x in me.attributes if x.name in ("AO", "LAO", "HC", "HL", "Col", "region", "hp", "co0", "RING", "STRAND", "mo_s", "mo_r")]: me.attributes.remove(me.attributes[nm])
+        ca = me.color_attributes.new("Color", "FLOAT_COLOR", "POINT"); ca.data.foreach_set("color", col.ravel()); cb = me.color_attributes.new("ColorOpen", "FLOAT_COLOR", "POINT"); cb.data.foreach_set("color", col1.ravel()); me.color_attributes.active_color = me.color_attributes["Color"]; me.color_attributes.render_color_index = me.color_attributes.active_color_index
+        for i, k in enumerate(keys): me.materials[i] = bpy.data.materials.get("YXR_" + k) or mat(k) if not k.startswith("Outline") else bpy.data.materials.get("YXR_ClothEdge") or mat("ClothEdge")
+        for g in [g for g in q.vertex_groups if g.name not in bones]: q.vertex_groups.remove(g)
+        me.calc_loop_triangles(); tris += len(me.loop_triangles)
     fin = []
     for g, pre in GROUPS.items():
         S = [q for q in made if q.name[2:].startswith(pre)]; made = [q for q in made if q not in S]
@@ -106,6 +103,7 @@ def build():
         with bpy.context.temp_override(active_object=S[0], object=S[0], selected_objects=S, selected_editable_objects=S): bpy.ops.object.join()
         S[0].name = "Yinxing_" + g; S[0].data.name = "Yinxing_" + g; fin.append(S[0])
         with bpy.context.temp_override(active_object=S[0], object=S[0], selected_objects=[S[0]], selected_editable_objects=[S[0]]): bpy.ops.object.material_slot_remove_unused()
+        m = S[0].modifiers.new("Armature", "ARMATURE"); m.object = rig
     if made: print("not grouped:", [q.name for q in made])
     return C, fin + made, tris
 
@@ -115,13 +113,14 @@ def run():
     for m in [m for m in bpy.data.materials if m.name.startswith("YXR_")]: bpy.data.materials.remove(m)
     C, fin, tris = build(); sel = list(bpy.context.selected_objects); act = bpy.context.view_layer.objects.active
     for q in bpy.context.view_layer.objects: q.select_set(False)
-    for q in fin: q.select_set(True)
-    bpy.context.view_layer.objects.active = fin[0]
+    rig = bpy.data.objects["YX_Rig"]; rig.name = "Yinxing"
+    for q in fin + [rig]: q.select_set(True)
+    bpy.context.view_layer.objects.active = rig
     bpy.ops.export_scene.gltf(filepath=f"{OUT}/{NAME}.glb", use_selection=True, export_format="GLB", export_yup=True, export_apply=False, export_vertex_color="ACTIVE", export_all_vertex_colors=True, export_normals=True, export_tangents=False, export_materials="EXPORT", export_image_format="AUTO",
-                              export_animations=False, export_skins=False, export_morph=False, export_cameras=False, export_lights=False)
+                              export_skins=True, export_influence_nb=4, export_all_influences=False, export_rest_position_armature=True, export_def_bones=False, export_morph=True, export_morph_normal=False, export_try_sparse_sk=True, export_animations=True, export_animation_mode="ACTIONS", export_force_sampling=False, export_optimize_animation_size=True, export_morph_animation=False, export_cameras=False, export_lights=False)
     for m in [m for m in bpy.data.materials if m.name.startswith("YXR_")]: mat(m.name[4:], fbx=True)
-    bpy.ops.export_scene.fbx(filepath=f"{OUT}/{NAME}.fbx", use_selection=True, object_types={"MESH"}, mesh_smooth_type="OFF", path_mode="COPY", embed_textures=True, colors_type="LINEAR", axis_forward="-Z", axis_up="Y", bake_anim=False)
-    print("exported tris", tris, "meshes", len(fin), "slots", sum(len(q.data.materials) for q in fin), {f: os.path.getsize(OUT + "/" + f) // 1024 for f in sorted(os.listdir(OUT))})
+    bpy.ops.export_scene.fbx(filepath=f"{OUT}/{NAME}.fbx", use_selection=True, object_types={"MESH", "ARMATURE"}, add_leaf_bones=False, mesh_smooth_type="OFF", path_mode="COPY", embed_textures=True, colors_type="LINEAR", axis_forward="-Z", axis_up="Y", bake_anim=True, bake_anim_use_all_actions=True, bake_anim_use_nla_strips=False, bake_anim_simplify_factor=0.5)
+    rig.name = "YX_Rig"; print("exported tris", tris, "meshes", len(fin), "slots", sum(len(q.data.materials) for q in fin), {f: os.path.getsize(OUT + "/" + f) // 1024 for f in sorted(os.listdir(OUT))})
     for q in fin:
         d = q.data; bpy.data.objects.remove(q, do_unlink=True)
         if d.users == 0: bpy.data.meshes.remove(d)

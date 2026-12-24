@@ -309,6 +309,12 @@ def clear_head(P, N, gap=.0030, passes=4):
     return P, smooth_rows(N, 5)
 
 
+def calm(P, Q, N):
+    """Spreads the lift of clear_head along the strand: a lock bridges ear and temple in one bow instead of following every bump."""
+    from scipy.ndimage import gaussian_filter1d as gf, maximum_filter1d
+    D = Q - P; l = np.linalg.norm(D, axis=1); n = unit(gf(D + N * 1e-4, 7, axis=0, mode="nearest")); e = np.maximum(gf(maximum_filter1d(l, 11, mode="nearest"), 4.0, mode="nearest"), 0) * np.interp(np.linspace(0, 1, len(P)), [0, .82, 1], [1, 1, .35]); R = P + n * np.maximum(e, (D * n).sum(1))[:, None]; R[1:-1] = gf(R, 1.5, axis=0, mode="nearest")[1:-1]; return R, N
+
+
 def clear_front(P, gap):
     """Keeps a fringe strand in front of the skin by moving it forward only: its front view (traced on H01) stays untouched and smooth."""
     from scipy.ndimage import gaussian_filter1d, maximum_filter1d
@@ -347,7 +353,7 @@ def build_fringe():
         for i, (pts, w, tip) in enumerate(TEMPLE):                              # each lock is a sheaf of slim strands with long points, so that it stays light from the far side too
             base = np.array([(1, -51, 204), (11, -57, 208.5 + .4 * i)] + pts, float); u_ = np.linspace(0, 1, len(base))
             for j, (o_, fw, cut) in enumerate(((-.36, .46, 1.0), (.02, .44, .95), (.40, .40, .89), (.04, 1.0, .56)) if w > 10 else ((0, .9, .97),)):            # the last one is a short broad under layer: closes the valley above the temple
-                c = base + r.uniform(-1.2, 1.2, (len(base), 3)) * u_[:, None]; c[:, 1] += o_ * w * np.interp(u_, [0, .3, .75, 1], [.25, 1, .85, .45]); P = spline(W2(c * np.array([sg, 1, 1])), 240)[:int(240 * cut * r.uniform(.96, 1))]; t = tspace(50); P = np.stack([np.interp(t, np.linspace(0, 1, len(P)), P[:, k]) for k in range(3)], 1); N = env_normal(to_mm(P)); P, N = clear_head(P, N, np.interp(t, [0, .5, 1], [.0036, .0032, .0014]) + .0007 * i + .0003 * j * (j < 3)); P = P - N * (.0016 if j == 3 else 0) * np.interp(t, [0, .2, 1], [0, 1, 1])[:, None]
+                c = base + r.uniform(-1.2, 1.2, (len(base), 3)) * u_[:, None]; c[:, 1] += o_ * w * np.interp(u_, [0, .3, .75, 1], [.25, 1, .85, .45]); P = spline(W2(c * np.array([sg, 1, 1])), 240)[:int(240 * cut * r.uniform(.96, 1))]; t = tspace(50); P = np.stack([np.interp(t, np.linspace(0, 1, len(P)), P[:, k]) for k in range(3)], 1); N = env_normal(to_mm(P)); P, N = calm(P, *clear_head(P, N, np.interp(t, [0, .5, 1], [.0036, .0032, .0014]) + .0007 * i + .0003 * j * (j < 3))); P = P - N * (.0016 if j == 3 else 0) * np.interp(t, [0, .2, 1], [0, 1, 1])[:, None]
                 strand(S, P, N, w * fw * 1e-3 * needle(t, .30, .26, .46 if j < 3 else .62, 1.15), sec="thin" if j < 3 else "wide", ao=np.interp(t, [0, .10, .25, 1], [.55, .80, 1, 1]), tint=r.uniform(0, .03), hl=highlight(to_mm(P), r.uniform(-7, 7)), nvol=smooth_rows(unit(N * .6 + env_normal(to_mm(P)) * .4), 5), twist=np.radians(-8 * sg) * smoothstep(.4, 1, t))
     for pts, w, lift, tip in WISP: blade(S, pts, w, lift, tip, hug=.0, gap=2.0 + lift * .4, rootao=1.0, n=26, root=.3, hl=0)
     tr = BVHTree.FromPolygons([tuple(v) for v in np.vstack(H.V + S.V)], H.F + [tuple(i + H.n for i in f) for f in S.F])

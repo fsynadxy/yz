@@ -115,8 +115,8 @@ def s7():
     m = Image.open(REF + "mannequin.png").convert("RGB"); mm = 2.183e-3; H = 1500; zt, zb = 1.77, -.03; cell = []
     for cx, n, t in ((385.25, "clay_front", "正面"), (914.0, "clay_side", "左侧"), (1508.2, "clay_back", "背面")):
         y0, y1 = 792 - (zt - .065) / mm, 792 - (zb - .065) / mm; box = [int(round(v)) for v in (cx - .31 / mm, y0, cx + .31 / mm, y1)]; c = Image.new("RGB", (box[2] - box[0], box[3] - box[1]), (253, 252, 253)); q = m.crop((max(box[0], 0), max(box[1], 0), min(box[2], m.width), min(box[3], m.height))); c.paste(q, (max(-box[0], 0), max(-box[1], 0))); c = c.resize((int(H * c.width / c.height), H), Image.LANCZOS); v = view(n).resize(c.size, Image.LANCZOS); cl = paper(v)
-        a = np.array(cl); e = edge(silhouette(c), 1); a[e] = (201, 96, 120); cell += [(c, "人模参考 " + t), (Image.fromarray(a), "模型裸模 " + t + " · 红线为参考轮廓")]
-    save(sheet(7, "人体比例对照", "左为提供的人模参考，右为模型裸模，不带任何衣物饰品，无细节光面。红线是人模轮廓：以它为基础，再按 U01 – U03 和 A01 收腰、收臀、收小腿、抬肩线。头部按 F 页，脚为高跟站姿。", [cell], H), "07_人体比例对照")
+        a = np.array(cl); e = edge(silhouette(c), 1); a[e] = (201, 96, 120); cell += [(c, "人模参考 " + t), (Image.fromarray(a), "模型底模 " + t + " · 红线为参考轮廓")]
+    save(sheet(7, "人体比例对照", "左为提供的人模参考，右为模型底模的素面灰模，无细节光面。红线是人模轮廓：以它为基础，再按 U01 – U03 和 A01 收腰、收臀、收小腿、抬肩线。头部按 F 页，脚为高跟站姿。", [cell], H), "07_人体比例对照")
 
 
 def s8():
@@ -128,7 +128,7 @@ def s9():
 
 
 def s10():
-    w = Image.open(os.environ.get("YX_WEB", R + "/_work/web.png")).convert("RGB"); save(sheet(10, "实时版核对", "三角面 292,108，按衣物分成 15 个网格，可逐件开关；glTF 官方校验 0 错误 0 警告。左：GLB 在浏览器 three.js 中的实际画面（无描边、无灯光）。右：Blender 母版。", [[(w, "实时版 GLB · three.js"), (view("CAM_KV_Portrait"), "母版 · Blender")]], 1300), "10_实时版核对")
+    w = Image.open(os.environ.get("YX_WEB", R + "/_work/web.png")).convert("RGB"); save(sheet(10, "实时版核对", "三角面 322,726，按衣物分成 14 个网格，可逐件开关；glTF 官方校验 0 错误 0 警告。左：GLB 在浏览器 three.js 中的实际画面（无描边、无灯光，待机动作中的一帧）。右：Blender 母版。", [[(w, "实时版 GLB · three.js"), (view("CAM_KV_Portrait"), "母版 · Blender")]], 1300), "10_实时版核对")
 
 
 def s11():
@@ -140,14 +140,25 @@ def s11():
 
 
 def s12():
-    N = ["裸模，不带任何衣物饰品", "加 贴身打底", "加 衣身", "加 短裙与衬裙", "加 双腰带与蝴蝶结", "加 翻领与胸饰", "加 宽袖", "加 外摆与垂片", "加 中筒靴", "加 颈带与十字", "加 头发", "加 发饰，完成"]
-    save(sheet(12, "从裸模开始逐件穿着", "同一个文件里依次打开各部件集合。裸模在衣服下面是完整的，每一步都去掉了其余部件留下的阴影。", [[(view(f"step_{i:02d}"), t) for i, t in enumerate(N[:6])], [(view(f"step_{i + 6:02d}"), t) for i, t in enumerate(N[6:])]], 1300), "12_逐件穿着")
+    N = ["底模，普通内衣", "加 衣身", "加 短裙与衬裙", "加 双腰带与蝴蝶结", "加 翻领与胸饰", "加 宽袖", "加 外摆与垂片", "加 中筒靴", "加 颈带与十字", "加 头发", "加 发饰，完成"]
+    save(sheet(12, "从底模开始逐件穿着", "同一个文件里依次打开各部件集合。底模在衣服下面是完整的，每一步都去掉了其余部件留下的阴影。", [[(view(f"step_{i:02d}"), t) for i, t in enumerate(N[:6])], [(view(f"step_{i + 6:02d}"), t) for i, t in enumerate(N[6:])]], 1300), "12_逐件穿着")
 
 
 def s13():
-    K = [("Base", "贴身打底"), ("Bodice", "衣身"), ("Skirt", "短裙与衬裙"), ("Belt", "双腰带与蝴蝶结"), ("Collar", "翻领与胸饰"), ("Sleeve", "宽袖")], [("Train", "外摆与垂片"), ("Boots", "中筒靴"), ("Choker", "颈带与十字"), ("Hair", "头发"), ("HairAcc", "发饰")]
+    K = [("Bodice", "衣身"), ("Skirt", "短裙与衬裙"), ("Belt", "双腰带与蝴蝶结"), ("Collar", "翻领与胸饰"), ("Sleeve", "宽袖")], [("Train", "外摆与垂片"), ("Boots", "中筒靴"), ("Choker", "颈带与十字"), ("Hair", "头发"), ("HairAcc", "发饰")]
     save(sheet(13, "单件拆解", "每一件单独查看，上为前侧，下为后侧。内层、里布、背面都有完整模型。", [r for k in K for r in ([(view(f"piece_{a}"), "模型 " + t) for a, t in k], [(view(f"pieceb_{a}"), t + " 后侧") for a, t in k])], 640), "13_单件拆解")
 
 
+def s14():
+    N = (("rest", "自然"), ("happy", "微笑"), ("joy", "开心"), ("relaxed", "放松"), ("sad", "难过"), ("angry", "生气"), ("surprised", "惊讶"), ("blink", "闭眼"), ("blinkLeft", "左眼闭"), ("blinkRight", "右眼闭"), ("aa", "口型 啊"), ("ih", "口型 衣"), ("ou", "口型 乌"), ("ee", "口型 诶"), ("oh", "口型 哦")); L = [(view("face_" + k), "模型 " + t) for k, t in N]
+    save(sheet(14, "表情与口型", "14 个形态键，命名与 VRM 一致。睫毛、眉毛、牙齿、舌头一起动，可以互相叠加，强度 0 – 1。最后一排是 3/4 角度。", [L[:5], L[5:10], L[10:], [(view("face34_" + k), "模型 3/4 " + t) for k, t in (("joy", "开心"), ("blink", "闭眼"), ("aa", "啊"))]], 760), "14_表情与口型")
+
+
+def s15():
+    def bones(k): a = paper(view("rig_" + k)); a = Image.blend(a, Image.new("RGB", a.size, (255, 255, 255)), .45).convert("RGBA"); return Image.alpha_composite(a, view("rigb_" + k).convert("RGBA")).convert("RGB")
+    M = (("idle", "待机"), ("wave_a", "挥手"), ("wave_b", "挥手"), ("talk_a", "说话"), ("talk_b", "说话"), ("bow", "行礼"), ("bow_side", "行礼 左侧"), ("bow_back", "行礼 背面"))
+    save(sheet(15, "骨骼与动作", "223 根骨骼：人形 54 根（红，手指为橙），头发（紫）、衣物（绿）、发饰（粉）169 根。动作里的头发、袖子和裙摆由弹簧模拟，画面为 Blender 直接渲染。", [[(bones(k), "骨骼 " + t) for k, t in (("front", "正面"), ("left", "左侧"), ("back", "背面"))] + [(view("motion_" + k), "模型 " + t) for k, t in M[:1]], [(view("motion_" + k), "模型 " + t) for k, t in M[1:4]] + [(view("motion_talk_b"), "模型 说话")], [(view("motion_" + k), "模型 " + t) for k, t in M[5:]]], 1300), "15_骨骼与动作")
+
+
 if __name__ == "__main__":
-    for n in ([int(a) for a in sys.argv[1:]] or range(1, 14)): globals()[f"s{n}"]()
+    for n in ([int(a) for a in sys.argv[1:]] or range(1, 16)): globals()[f"s{n}"]()

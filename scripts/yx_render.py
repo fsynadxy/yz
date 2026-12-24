@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """银星 - review renders, run inside Blender on the master file.
-    bmcp exec scripts/yx_render.py OUTDIR name [name ...]        names: a camera (CAM_...), a close-up from CLOSE, inner, clay, wire, layers"""
+    bmcp exec scripts/yx_render.py OUTDIR name [name ...]        names: a camera (CAM_...), a close-up from CLOSE, inner, clay, wire, layers, faces, motion, rig"""
 import sys, os
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import yx_mat
@@ -40,7 +40,7 @@ def wear(keys, hide=()):
 
 F02 = (35.87, (.00204, .00148, 1.5149), .31726, -12.2)                          # camera of the 3/4 view F02, solved from eyes, nose, mouth and chin: yaw, centre, width, roll
 #        yaw outside, yaw inside / back, centre x, y, z, width, height
-PIECE = {"Base": (24, 200, 0, 0, 1.11, .44, .44), "Bodice": (24, 200, 0, 0, 1.24, .32, .32), "Skirt": (24, 200, 0, 0, .90, .66, .66), "Belt": (24, 200, 0, 0, 1.09, .36, .36), "Collar": (24, 200, 0, 0, 1.30, .44, .30), "Sleeve": (24, 200, 0, 0, .99, .84, .84),
+PIECE = {"Bodice": (24, 200, 0, 0, 1.24, .32, .32), "Skirt": (24, 200, 0, 0, .90, .66, .66), "Belt": (24, 200, 0, 0, 1.09, .36, .36), "Collar": (24, 200, 0, 0, 1.30, .44, .30), "Sleeve": (24, 200, 0, 0, .99, .84, .84),
          "Train": (24, 200, 0, .08, .60, 1.24, 1.24), "Boots": (24, 200, 0, 0, .185, .42, .42), "Choker": (24, 200, 0, -.03, 1.41, .14, .14), "Hair": (24, 200, 0, .06, 1.08, 1.32, 1.32), "HairAcc": (24, 200, .02, 0, 1.52, .50, .50)}
 
 
@@ -51,6 +51,36 @@ def wire(o, r):
     F = np.vstack([i + np.array([[k, (k + 1) % 3, 3 + (k + 1) % 3, 3 + k]]) for k in range(3)]); return mesh_obj("YX_TmpWire_" + o.name[3:], Q, F, collection="YX_Tmp", mat=yx_mat.flat("YX_M_TmpWire", "#6D5C86"))
 
 
+RIG_INK = (("#D0466E", "骨骼_身体"), ("#D08A2E", "骨骼_手指"), ("#7D6BD6", "骨骼_头发"), ("#2F9A8F", "骨骼_衣物"), ("#C0579F", "骨骼_发饰"))
+FACES = ("rest", "happy", "joy", "relaxed", "sad", "angry", "surprised", "blink", "blinkLeft", "blinkRight", "aa", "ih", "ou", "ee", "oh")
+MOTION = (("idle", "待机", 60, 20), ("wave_a", "挥手", 34, 8), ("wave_b", "挥手", 50, 8), ("bow", "行礼", 64, 20), ("bow_side", "行礼", 64, 90), ("bow_back", "行礼", 64, 180), ("talk_a", "说话", 46, 20), ("talk_b", "说话", 91, 20))
+
+
+def face(name=None):
+    for k in bpy.data.shape_keys:
+        for b in k.key_blocks[1:]: b.value = float(b.name == name)
+
+
+def pose(clip=None, frame=1):
+    rig = bpy.data.objects["YX_Rig"]; ad = rig.animation_data_create(); ad.action = bpy.data.actions[clip] if clip else None
+    if clip: ad.action_slot = ad.action.slots[0]; bpy.context.scene.frame_set(frame)
+    else:
+        for b in rig.pose.bones: b.rotation_quaternion = (1, 0, 0, 0)
+    bpy.context.view_layer.update()
+
+
+def sticks():
+    """The skeleton as coloured spindles."""
+    B = bpy.data.objects["YX_Rig"].data; out = []
+    for c, n in RIG_INK:
+        V, F = [], []
+        for b in B.collections[n].bones:
+            a, e = np.array(b.head_local), np.array(b.tail_local); d = e - a; l = np.linalg.norm(d); d = d / l; h = [0, 0, 1.0] if abs(d[2]) < .9 else [1.0, 0, 0]; s = np.cross(d, h); s /= np.linalg.norm(s); t = np.cross(d, s); r = np.clip(l * .055, .0012, .0060); m = a + d * l * .14; i = len(V)
+            V += [a, *(m + (s * np.cos(q) + t * np.sin(q)) * r for q in np.arange(6) * np.pi / 3), e]; F += [(i, i + 1 + (q + 1) % 6, i + 1 + q) for q in range(6)] + [(i + 7, i + 1 + q, i + 1 + (q + 1) % 6) for q in range(6)]
+        out.append(mesh_obj("YX_TmpBones_" + c[1:], np.array(V), F, collection="YX_Tmp", mat=yx_mat.flat("YX_M_TmpBones_" + c[1:], c)))
+    return out
+
+
 def main(names):
     ALL = ("YX_",)
     for n in names:
@@ -58,12 +88,12 @@ def main(names):
         if n.startswith("CAM_"): import yx_finish_cams as K; yaw, cx, cy, cz, w, h, res, d = K.CAMS[n]; snap(n, yaw, cx, cy, cz, w, h, res, persp=d)
         elif n in CLOSE: yaw, p, cx, cy, cz, w, h, res = CLOSE[n]; snap(n, yaw, cx, cy, cz, w, h, res, pitch=p)
         elif n == "inner":                                                      # U01-U03: only the inner garment
-            wear("Body Base Bodice Skirt Belt Collar Boots Choker", ("YX_Petticoat",))
+            wear("Body Bodice Skirt Belt Collar Boots Choker", ("YX_Petticoat",))
             for k, yaw in (("inner_front", 0), ("inner_right", -90), ("inner_back", 180)): snap(k, yaw, 0, 0, .74, .62, 1.50, 2000)
         elif n == "steps":                                                      # from the base body to the finished figure, one garment after the other
             for i in range(len(ORDER)): wear(" ".join(ORDER[:i + 1])); snap(f"step_{i:02d}", 24, .02, .04, .87, .95, 1.8, 1500)
         elif n == "stepsback":
-            for i in (0, 1, 3, 5, 7, 9): wear(" ".join(ORDER[:i + 1])); snap(f"stepback_{i:02d}", 200, 0, .06, .87, .95, 1.8, 1500)
+            for i in (0, 2, 4, 6, 8): wear(" ".join(ORDER[:i + 1])); snap(f"stepback_{i:02d}", 200, 0, .06, .87, .95, 1.8, 1500)
         elif n == "pieces":                                                     # every garment on its own, outside and inside
             for k, box in PIECE.items():
                 wear(k); snap(f"piece_{k}", box[0], *box[2:], 1100); snap(f"pieceb_{k}", box[1], *box[2:], 1100)
@@ -86,6 +116,19 @@ def main(names):
             show(("YX_Head", "YX_Body", "YX_Eye", "YX_Iris")); modifiers("YX_Outline", False); bpy.context.scene["yx_open"] = 1.0; T = [wire(bpy.data.objects["YX_Head"], .00012), wire(bpy.data.objects["YX_Body"], .00014)]
             snap("wire_face", 0, 0, 0, 1.553, .23, .25, 1500); snap("wire_face34", 48, 0, 0, 1.553, .25, .25, 1500); snap("wire_hand", 30, .23, 0, .86, .16, .20, 1200); bpy.data.objects.remove(T.pop(), do_unlink=True)
             show(("YX_Bodice", "YX_Collar", "YX_Skirt", "YX_Belt", "YX_SleeveTier", "YX_TmpNone")); T += [wire(bpy.data.objects[k], .00016) for k in ("YX_Bodice", "YX_Collar", "YX_Skirt", "YX_Belt1", "YX_Belt2", "YX_SleeveTierA_L", "YX_SleeveTierA_R", "YX_SleeveTierB_L", "YX_SleeveTierB_R")]; bpy.data.objects["YX_CollarBand"].hide_render = True; snap("wire_dress", 14, 0, 0, 1.12, .52, .56, 1500)
+            for o in T: bpy.data.objects.remove(o, do_unlink=True)
+        elif n == "faces":                                                      # expressions and visemes
+            for k in FACES: face(k); snap("face_" + k, 0, 0, -.02, 1.541, .215, .215, 900)
+            for k in ("joy", "blink", "aa"): face(k); snap(f"face34_{k}", 32, 0, -.02, 1.541, .215, .215, 900)
+            face()
+        elif n == "motion":                                                     # the four clips, hair and cloth simulated
+            for k, a, f, yaw in MOTION: pose(a, f); face({"bow": "relaxed", "wave_b": "happy", "wave_a": "happy", "talk_a": "aa", "talk_b": "ee"}.get(k)); snap("motion_" + k, yaw, -.03 if "wave" in k else 0, 0, .87, 1.12, 1.8, 1700)
+            pose(); face()
+        elif n == "rig":
+            V = (("front", 0, 0), ("left", 90, .10), ("back", 180, 0))
+            for k, yaw, cy in V: snap("rig_" + k, yaw, 0, cy, .87, 1.0, 1.8, 1700)
+            T = sticks(); show(("YX_TmpBones",))
+            for k, yaw, cy in V: snap("rigb_" + k, yaw, 0, cy, .87, 1.0, 1.8, 1700, transparent=True)
             for o in T: bpy.data.objects.remove(o, do_unlink=True)
         elif n == "layers":                                                     # hair layers in key colours
             K = {"L01": "#E79AA8", "L02": "#EFB27E", "L03": "#E8D27A", "L04_BackM": "#8FB8E0", "L04_BackI": "#5F7FA8", "L05": "#8CCDB4", "L06": "#C58AD0", "L08": "#9A93A8"}; show(("YX_Hair", "YX_Head", "YX_Eye", "YX_Iris", "YX_Lash", "YX_Brow")); keep = {}

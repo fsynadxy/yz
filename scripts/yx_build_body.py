@@ -44,7 +44,7 @@ def build():
     srgb2lin = lambda a: np.where(a <= .04045, a / 12.92, ((a + .055) / 1.055) ** 2.4)
     col[:, :3] = srgb2lin(np.clip(c, 0, 1)); col[:, 3] = 1 - I["warm"][vs]; set_attr(me, "Col", col)
     set_attr(me, "AO", np.ones(len(V)))
-    arm = I["warm"][vs]; np.savez_compressed(WORK + "/body_cache.npz", V=V, F=np.array([list(f) + [-1] * (4 - len(f)) for f in F2]), warm=arm, whand=I["whand"][vs])
+    arm = I["warm"][vs]; np.savez_compressed(WORK + "/body_cache.npz", V=V, F=np.array([list(f) + [-1] * (4 - len(f)) for f in F2]), warm=arm, whand=I["whand"][vs], vs=vs)
     return o
 
 
@@ -61,16 +61,17 @@ def fit_feet():
     me.vertices.foreach_set("co", Q.ravel()); me.update()
 
 
-def base_suit(mats, lo=.918, hi=1.297):
-    """Strapless one-piece worn directly on the body under every garment: offset from the body faces, smoothed like stretched cloth."""
-    from yx_geo import tube, Bag
+def on_body(lo, hi, gap, top):
+    """Stretch cloth cut out of the body surface between two level curves lo(phi, x, y) and hi(phi, x, y) -> points, faces, border loops.
+    Smoothed like stretched jersey, never under the skin; the borders lie exactly on the curves.  gap: offset (m), top: largest offset."""
+    from mathutils.bvhtree import BVHTree
     from scipy.ndimage import gaussian_filter1d
-    o = bpy.data.objects["YX_Body"]; me = o.data; V = get_co(me); n = np.empty(len(V) * 3); me.vertices.foreach_get("normal", n); n = n.reshape(-1, 3); w = np.load(WORK + "/body_cache.npz")["warm"]
-    F = [tuple(p.vertices) for p in me.polygons]; phi = np.degrees(np.abs(np.arctan2(V[:, 0], -(V[:, 1] + .030)))); top = suit_top(phi, hi); k = (V[:, 2] > lo) & (V[:, 2] < top) & (w < .4); F = [f for f in F if all(k[i] for i in f)]; u = sorted({i for f in F for i in f}); m = {v: i for i, v in enumerate(u)}; B0, N0 = V[u], n[u]; G = [[m[i] for i in f] for f in F]; P = B0 + N0 * .0012
+    o = bpy.data.objects["YX_Body"]; me = o.data; V = get_co(me); n = np.empty(len(V) * 3); me.vertices.foreach_get("normal", n); n = n.reshape(-1, 3); w = np.load(WORK + "/body_cache.npz")["warm"]; F = [tuple(p.vertices) for p in me.polygons]; tree = BVHTree.FromPolygons([tuple(v) for v in V], F)
+    ph = lambda P: np.degrees(np.abs(np.arctan2(P[:, 0], -(P[:, 1] + .030)))); L0, H0 = lo(ph(V), V[:, 0], V[:, 1]), hi(ph(V), V[:, 0], V[:, 1]); k = (V[:, 2] > L0 - .001) & (V[:, 2] < H0 + .001) & (w < .4); F = [f for f in F if all(k[i] for i in f)]; u = sorted({i for f in F for i in f}); m = {v: i for i, v in enumerate(u)}; B0, N0 = V[u], n[u]; G = [[m[i] for i in f] for f in F]
     e = {}
     for f in G:
         for i in range(len(f)): a = tuple(sorted((f[i], f[(i + 1) % len(f)]))); e[a] = e.get(a, 0) + 1
-    E = np.array(list(e)); deg = np.bincount(E.ravel(), minlength=len(P)).astype(float); nb = {}
+    E = np.array(list(e)); deg = np.bincount(E.ravel(), minlength=len(B0)).astype(float); nb = {}
     for (a, b), c in e.items():
         if c == 1: nb.setdefault(a, []).append(b); nb.setdefault(b, []).append(a)
     seen = set(); loops = []
@@ -82,10 +83,31 @@ def base_suit(mats, lo=.918, hi=1.297):
             if not q: break
             L.append(q[0]); seen.add(q[0])
         if len(L) > 8: loops.append(L)
-    for _ in range(26):                                                          # stretch: smooth, but never under the skin
+    for L in loops:                                                              # borders: onto the level curve, evened out, back onto the skin
+        P = B0[L].copy()
+        for _ in range(3):
+            up = P[:, 2].mean() > (L0.mean() + H0.mean()) / 2; P[:, 2] = (hi if up else lo)(ph(P), P[:, 0], P[:, 1]); P = gaussian_filter1d(P, 1.6, axis=0, mode="wrap")
+            for i, p in enumerate(P): q, nn, _, _ = tree.find_nearest(Vector(p)); P[i] = q; N0[L[i]] = nn
+        B0[L] = P
+    P = B0 + N0 * gap
+    for _ in range(26):
         S = np.zeros_like(P); np.add.at(S, E[:, 0], P[E[:, 1]]); np.add.at(S, E[:, 1], P[E[:, 0]]); P = P + .5 * (S / deg[:, None] - P)
-        for L in loops: P[L] = gaussian_filter1d(B0[L] + N0[L] * .0012, 4.5 if B0[L][:, 2].mean() > 1.1 else 3.0, axis=0, mode="wrap")
-        d = ((P - B0) * N0).sum(1); hi_ = np.interp(B0[:, 2], [.95, 1.10, 1.14, 1.29], [.0045, .0034, .0014, .0014]); lo_ = np.interp(B0[:, 2], [1.10, 1.14, 1.25, 1.29], [.0018, .0009, .0009, .0012]); P = P + N0 * (np.clip(d, lo_, np.maximum(hi_, lo_)) - d)[:, None]
-    r = mesh_obj("YX_BaseSuit", P, G, uvs=np.c_[P[:, 0] * 3 + .5, P[:, 2] * 3 % 1], collection="YX_Dress", mats=[mats["suit"]]); set_attr(r.data, "AO", np.ones(len(P))); B = Bag()
-    for L in loops: t, f = tube(P[np.array(L + [L[0]])], .0011, 5, caps=False); B.add(t, f)
-    B.make("YX_BaseSuitHem", "YX_Dress", [mats["leather"]]); return r
+        for L in loops: P[L] = B0[L] + N0[L] * gap
+        d = ((P - B0) * N0).sum(1); P = P + N0 * (np.clip(d, gap, top) - d)[:, None]
+    return P, G, loops
+
+
+def underwear(mats):
+    """Plain two-piece underwear of the base model: strapless top and short trunks, white jersey with a lavender binding.  It stays on under every garment."""
+    from yx_geo import tube, Bag
+    st = lambda a, b, x: smoothstep(a, b, x)
+    leg = lambda ph, x, y: .8845 + .016 * st(.050, .110, np.abs(x)) + .008 * st(.0, .05, y)
+    for name, (P, G, loops), r in (("YX_UnderShorts", on_body(leg, lambda ph, x, y: np.full(len(ph), 1.102), .0016, .0014), .0010), ("YX_UnderTop", on_body(lambda ph, x, y: 1.084 + .004 * np.cos(np.radians(ph)), lambda ph, x, y: suit_top(ph), .0023, .0028), .0010)):
+        B = Bag(); B.add(P, G, np.c_[P[:, 0] * 3 + .5, P[:, 2] * 3 % 1])
+        for L in loops:
+            if name.endswith("Shorts") and P[L][:, 2].mean() > 1.0: continue                          # waist: lies under the hem of the top
+            t, f = tube(P[np.array(L + [L[0]])], r, 5, caps=False); B.add(t, f, m=1)
+        o = B.make(name, "YX_Dress", [mats["under"], mats["under_trim"]]); me = o.data
+        # plain cloth: the front and back panels are shaded like one smooth drum, without any modelling below
+        V = get_co(me); N = np.empty(len(V) * 3, np.float32); me.vertex_normals.foreach_get("vector", N); N = N.reshape(-1, 3); D = np.c_[V[:, 0] / .115 ** 2, np.where(V[:, 1] + 1e-3 * N[:, 1] > .004, 1, -1) * np.maximum(np.abs(V[:, 1] - .004), .045 * st(.060, .020, np.abs(V[:, 0]))) / .085 ** 2, np.zeros(len(V))]; D /= np.linalg.norm(D, axis=1, keepdims=True); k = (st(1.060, .985, V[:, 2]) * .9)[:, None] if name.endswith("Shorts") else np.zeros((len(V), 1))
+        N = N * (1 - k) + D * k; me.normals_split_custom_set_from_vertices((N / np.linalg.norm(N, axis=1, keepdims=True)).tolist())
