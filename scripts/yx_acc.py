@@ -8,7 +8,9 @@ from yx_geo import *
 from yx_orn import *
 
 COL = "YX_Accessories"
-HW = lambda x, y, z: np.array([x * 1e-3, y * 1e-3, CHIN_Z + z * 1e-3])
+import yx_shape
+HW = lambda x, y, z: yx_shape.warp([x, y, z], True) * 1e-3 + np.array([0, 0, CHIN_Z])          # H01 coordinates -> finished head
+WX = lambda x, y, z: tuple(yx_shape.warp([x, y, z], True)[[0, 2]])
 
 
 def outline_plate(P, d, ridge=.55, bevel=.72):
@@ -146,7 +148,7 @@ def seat(T, x, z, nrm, foot, off, pct=82):
 def build(M, hair_offset=0.0):
     O = []; s = 1e-3; T = hair_tree()
     # ------------------------------------------------ her left: black star and ribbon.  H01 (911,480): x=81 z=130
-    nrm = unit(np.array([.74, -.67, .06])); c = seat(T, 89, 131, nrm, [(u, 0) for u in range(-30, 31, 5)] + [(0, v) for v in range(-32, 43, 5)] + [(u, v) for u in (-9, 0, 9) for v in (-9, 0, 9)] * 2, .0040, 84); up = np.array([-.02, 0, 1.0]); S_ = black_star(); V = np.vstack(S_.V); V2, _ = place((V, []), c, nrm, up); B = Bag(); B.V = [V2]; B.F = S_.F; B.U = [np.vstack(S_.U)]; B.M = S_.M; B.n = S_.n
+    nrm = unit(np.array([.70, -.71, .06])); c = seat(T, *WX(86, -45, 131), nrm, [(u, 0) for u in range(-32, 33, 4)] + [(0, v) for v in range(-34, 45, 4)], .0030, 97); up = np.array([-.02, 0, 1.0]); S_ = black_star(); V = np.vstack(S_.V); V2, _ = place((V, []), c, nrm, up); B = Bag(); B.V = [V2]; B.F = S_.F; B.U = [np.vstack(S_.U)]; B.M = S_.M; B.n = S_.n
     tx = unit(np.cross(-nrm, up)); fr = lambda x, z, y=0: c + tx * x * s + np.array([0, 0, 1.0]) * z * s + nrm * y * s
     # pearl swag from the left arm, long string with a crystal
     a, b = fr(-14, -5, 3), fr(5, -37, 3); P = np.array([a, fr(-15, -20, 4), fr(-9, -34, 5), b]); pearls(B, spline(P, 40), .00128, .0010, m=3, sizes=(1, .72, 1.15, .8), wire=4)
@@ -164,7 +166,7 @@ def build(M, hair_offset=0.0):
     for o in O[1:]: yx_outline(o, M["ol_dark"], .0004)
     yx_outline(O[0], M["ol_dark"], .0003)
     # ------------------------------------------------ her right: two crystal flowers.  H01 (375,413): x=-75.5 z=150;  (318,483): x=-92 z=129.5
-    Fb = Bag(); n1 = unit(np.array([-.43, -.89, .16])); n2 = unit(np.array([-.66, -.75, .04])); disc = lambda R: [(k * np.cos(a), k * np.sin(a)) for k in (R * .45, R * .9) for a in np.arange(0, 6.28, .52)] + [(0, 0)] * 4; c1 = seat(T, -73.5, 150, n1, disc(25), .0072, 94); c2 = seat(T, -90.5, 129, n2, disc(15), .0062, 92)
+    Fb = Bag(); n1 = unit(np.array([-.43, -.89, .16])); n2 = unit(np.array([-.66, -.75, .04])); disc = lambda R: [(k * np.cos(a), k * np.sin(a)) for k in (R * .45, R * .9) for a in np.arange(0, 6.28, .52)] + [(0, 0)] * 4; c1 = seat(T, *WX(-70, -45, 150), n1, disc(25), .0072, 94); c2 = seat(T, *(np.array(WX(-90.5, -40, 129)) + [-3, 0]), n2, disc(15), .0062, 92)
     flower(Fb, c1, BIG, n1, (.02, 0, 1), 3); flower(Fb, c2, SMALL, n2, (0, 0, 1), 8)
     for (cc, nn, w) in ((c1, n1, .022), (c2, n2, .013)): V, F = outline_plate(np.array([(-1, -.12), (1, -.12), (1, .12), (-1, .12)]) * w * .5, .0009); Fb.add(*place((V, F), cc - nn * .003, nn), m=3)
     # pearl strings (D02): swag towards the back, two long drops, a short upright string

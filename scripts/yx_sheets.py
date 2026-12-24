@@ -79,7 +79,7 @@ def s2():
 
 
 def s3():
-    save(sheet(3, "头部对照  H01", "左为原画 H01，右为模型。头部尺寸、五官位置、刘海发束按 H01 描点。原画此页为高领常服，模型统一采用 A01 的露颈与颈带。", [[(ref("p-015-006"), "原画 H01"), (view("CAM_H01_Face"), "模型")]], 1800), "03_头部对照_H01")
+    save(sheet(3, "头部对照  H01", "左为原画 H01，右为模型。五官位置与刘海发束按 H01 描点，脸型整体加宽、脸颊加饱满、眼睛加高，保证立体后各角度都不显窄。服装统一采用 A01。", [[(ref("p-015-006"), "原画 H01"), (view("CAM_H01_Face"), "模型")]], 1800), "03_头部对照_H01")
 
 
 TOP = .055                                                                      # extra paper above the head pictures, share of their width
@@ -95,13 +95,13 @@ def aligned(n, yaw, P, at, w, cam=(392.5, 1540.0)):
 
 
 def s4():
-    a = ref("p-016-007"); W2 = a.width // 2; b = ref("p-019-010"); M, T = (0, -80.4, 29), (0, -89.6, 50)          # mouth, tip of the nose
-    save(sheet(4, "头部转面对照", "上排原画，下排模型。3/4 机位由原画五官位置反解（左 32°、右 40°），按口部与鼻尖对齐，同一比例。原画头部略有歪头，模型保持端正。", [[(headroom(a.crop((0, 0, W2, a.height))), "原画 H02"), (headroom(a.crop((W2, 0, a.width, a.height))), "原画 H03"), (headroom(b.crop((W2, 0, b.width, b.height))), "原画 H06")],
+    a = ref("p-016-007"); W2 = a.width // 2; b = ref("p-019-010"); M, T = (0, -84.5, 29), (0, -94.1, 49)          # mouth, tip of the nose
+    save(sheet(4, "头部转面对照", "上排原画，下排模型。3/4 机位由原画五官位置反解（左 32°、右 40°），按口部与鼻尖对齐，同一比例。模型脸部比原画略宽，头部保持端正。", [[(headroom(a.crop((0, 0, W2, a.height))), "原画 H02"), (headroom(a.crop((W2, 0, a.width, a.height))), "原画 H03"), (headroom(b.crop((W2, 0, b.width, b.height))), "原画 H06")],
         [(aligned("CAM_H02_Face34", 32, M, (.420, .632), 391.4), "模型 3/4 左"), (aligned("CAM_H03_FaceLeft", 90, T, (.259, .560), 392.5), "模型 左侧"), (aligned("CAM_H06_Face34R", -40, M, (.667, .647), 358.8), "模型 3/4 右")]], 1100), "04_头部转面对照")
 
 
 def s5():
-    e = ref("p-015-006", (380, 560, 886, 738)); m = view("eyes"); save(sheet(5, "眉眼对照", "上为原画 H01 局部放大，下为模型同位置。虹膜明度与色相按 H01 眼内取样重绘。", [[(e, "原画 H01 局部")], [(m, "模型")]], [900, 900]), "05_眉眼对照")
+    e = ref("p-015-006", (380, 560, 886, 738)); m = view("eyes"); save(sheet(5, "眉眼对照", "上为原画 H01 局部放大，下为模型同位置。虹膜颜色按 H01 眼内取样；眼睛按新的脸型略微加宽加高。", [[(e, "原画 H01 局部")], [(m, "模型")]], [900, 900]), "05_眉眼对照")
 
 
 def s6():
@@ -113,7 +113,7 @@ def s7():
     for cx, n, t in ((385.25, "clay_front", "正面"), (914.0, "clay_side", "左侧"), (1508.2, "clay_back", "背面")):
         y0, y1 = 792 - (zt - .065) / mm, 792 - (zb - .065) / mm; box = [int(round(v)) for v in (cx - .31 / mm, y0, cx + .31 / mm, y1)]; c = Image.new("RGB", (box[2] - box[0], box[3] - box[1]), (253, 252, 253)); q = m.crop((max(box[0], 0), max(box[1], 0), min(box[2], m.width), min(box[3], m.height))); c.paste(q, (max(-box[0], 0), max(-box[1], 0))); c = c.resize((int(H * c.width / c.height), H), Image.LANCZOS); v = view(n).resize(c.size, Image.LANCZOS); cl = paper(v)
         a = np.array(cl); e = edge(silhouette(c), 1); a[e] = (201, 96, 120); cell += [(c, "人模参考 " + t), (Image.fromarray(a), "模型素体 " + t + " · 红线为参考轮廓")]
-    save(sheet(7, "人体比例对照", "左为提供的人模参考，右为模型素体（穿平面打底）。腰部以下正、侧轮廓相差不超过 4 毫米；头部按 H、F 页，手臂按 A01，脚为高跟站姿。", [cell], H), "07_人体比例对照")
+    save(sheet(7, "人体比例对照", "左为提供的人模参考，右为模型素体（穿贴身打底）。腰部以下正、侧轮廓相差不超过 4 毫米；头部按 F 页，手臂按 A01，脚为高跟站姿并收进靴内。", [cell], H), "07_人体比例对照")
 
 
 def s8():
@@ -121,12 +121,27 @@ def s8():
 
 
 def s9():
-    save(sheet(9, "布线与发束分层", "上：头部四边面布线（眼圈 48 点、口圈 40 点循环，含口腔与眼窝），手部与服装布线。下：发束按设定集 L01 – L08 分层着色。", [[(view(n) if n != "wire_hand" else view(n).crop((0, 0, 900, 780)), t) for n, t in (("wire_face", "面部正面"), ("wire_face34", "面部 3/4"), ("wire_hand", "手部"), ("wire_dress", "翻领、袖层与褶裙"))], [(view(n), t) for n, t in (("layers_front", "L01 粉 · L02 橙 · L03 黄 · L06 紫"), ("layers_side", "L04 蓝（内层深蓝）· L05 绿"), ("layers_back", "背面"))]], [1050, 1300]), "09_布线与发束分层")
+    save(sheet(9, "布线与发束分层", "上：头部四边面布线（眼圈、口圈为闭合循环，含口腔与眼窝），手部与服装布线。下：发束按设定集 L01 – L08 分层着色。", [[(view(n) if n != "wire_hand" else view(n).crop((0, 0, 900, 780)), t) for n, t in (("wire_face", "面部正面"), ("wire_face34", "面部 3/4"), ("wire_hand", "手部"), ("wire_dress", "翻领、袖层与褶裙"))], [(view(n), t) for n, t in (("layers_front", "L01 粉 · L02 橙 · L03 黄 · L06 紫"), ("layers_side", "L04 蓝（内层深蓝）· L05 绿"), ("layers_back", "背面"))]], [1050, 1300]), "09_布线与发束分层")
 
 
 def s10():
-    w = Image.open(os.environ.get("YX_WEB", R + "/_work/web.png")).convert("RGB"); save(sheet(10, "实时版核对", "三角面 278,584，11 个网格，glTF 官方校验 0 错误 0 警告。左：GLB 在浏览器 three.js 中的实际画面（无描边、无灯光）。右：Blender 母版。", [[(w, "实时版 GLB · three.js"), (view("CAM_KV_Portrait"), "母版 · Blender")]], 1300), "10_实时版核对")
+    w = Image.open(os.environ.get("YX_WEB", R + "/_work/web.png")).convert("RGB"); save(sheet(10, "实时版核对", "三角面 287,096，按衣物分成 15 个网格，可逐件开关；glTF 官方校验 0 错误 0 警告。左：GLB 在浏览器 three.js 中的实际画面（无描边、无灯光）。右：Blender 母版。", [[(w, "实时版 GLB · three.js"), (view("CAM_KV_Portrait"), "母版 · Blender")]], 1300), "10_实时版核对")
+
+
+def s11():
+    A = ref("p-040-031"); f = [(A.crop((0, 0, 627, 627)), "原画 F01"), (A.crop((627, 0, 1254, 627)), "原画 F02"), (A.crop((0, 627, 627, 1254)), "原画 F03")]
+    save(sheet(11, "裸头对照  F01 – F03", "去掉全部头发和饰品的脸。模型在同一比例下略微加宽脸型；耳朵按 F03 重新雕刻，发际线与头皮发丝为贴图。", [f, [(view(f"bare_{y}"), t) for y, t in ((0, "模型 正面"), (32, "模型 3/4"), (90, "模型 左侧"))]], 1100), "11_裸头对照_F01-F03")
+
+
+def s12():
+    N = ["素体与贴身打底", "加 衣身", "加 短裙与衬裙", "加 双腰带与蝴蝶结", "加 翻领与胸饰", "加 宽袖", "加 外摆与垂片", "加 中筒靴", "加 颈带与十字", "加 头发", "加 发饰，完成"]
+    save(sheet(12, "从素体开始逐件穿着", "同一个文件里依次打开各部件集合。素体在衣服下面是完整的，每一步去掉了其余部件留下的阴影。", [[(view(f"step_{i + 1:02d}"), t) for i, t in enumerate(N[:6])], [(view(f"step_{i + 7:02d}"), t) for i, t in enumerate(N[6:])]], 1300), "12_逐件穿着")
+
+
+def s13():
+    K = [("Base", "贴身打底"), ("Bodice", "衣身"), ("Skirt", "短裙与衬裙"), ("Belt", "双腰带与蝴蝶结"), ("Collar", "翻领与胸饰"), ("Sleeve", "宽袖")], [("Train", "外摆与垂片"), ("Boots", "中筒靴"), ("Choker", "颈带与十字"), ("Hair", "头发"), ("HairAcc", "发饰")]
+    save(sheet(13, "单件拆解", "每一件单独查看，上为前侧，下为后侧。内层、里布、背面都有完整模型。", [r for k in K for r in ([(view(f"piece_{a}"), "模型 " + t) for a, t in k], [(view(f"pieceb_{a}"), t + " 后侧") for a, t in k])], 640), "13_单件拆解")
 
 
 if __name__ == "__main__":
-    for n in ([int(a) for a in sys.argv[1:]] or range(1, 11)): globals()[f"s{n}"]()
+    for n in ([int(a) for a in sys.argv[1:]] or range(1, 14)): globals()[f"s{n}"]()

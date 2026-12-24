@@ -304,7 +304,7 @@ def build(levels=1, relax=260, verbose=False):
         loops = {"eye": [sub(L, True) for L in loops["eye"]], "mouth": [sub(L, False) for L in loops["mouth"]],
                  "ear": [sub(L, True) for L in loops["ear"]]}
         V = np.array(V2, float); kind = np.array(k2); aux = np.array(a2); side = np.array(s2); F = F2
-        V = relax_mesh(V, F, kind, aux, side, 40, 0.35)
+        V = relax_mesh(V, F, kind, aux, side, 40, 0.35) if lv == 0 else constrain(V, kind, aux)
     P = H.surface(V[:, 0], V[:, 1])
     F = [f[::-1] for f in F]                 # outward normals
     return dict(param=V, co=P, faces=F, kind=kind, aux=aux, loops=loops,

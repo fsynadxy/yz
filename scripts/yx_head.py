@@ -43,59 +43,9 @@ def proxy_normals(ph, t):
     return n, s, P
 
 
-# ------------------------------------------------------------------ ear
-def load_ear():
-    d = np.load(DATA + "/mh_base.npz"); co = d["co"]; F = d["F"]; ear = d["ear"]
-    S = set(ear.tolist()); m = {v: i for i, v in enumerate(ear.tolist())}
-    F = [[m[i] for i in f if i >= 0] for f in F if all((i in S) for i in f if i >= 0)]
-    V = co[ear] * 1000.0
-    cnt = {}
-    for f in F:
-        for i in range(len(f)):
-            e = (f[i], f[(i + 1) % len(f)]); cnt[e] = 1
-    bd = [e for e in cnt if (e[1], e[0]) not in cnt]
-    nx = dict(bd); s = bd[0][0]; L = [s]
-    while nx[L[-1]] != s: L.append(nx[L[-1]])
-    return V, F, L
-
-
-def ring_distance(V, F, L):
-    d = np.full(len(V), 99.0); d[L] = 0
-    nb = [set() for _ in V]
-    for f in F:
-        for i in range(len(f)): nb[f[i]].add(f[(i + 1) % len(f)]); nb[f[(i + 1) % len(f)]].add(f[i])
-    fr = list(L); k = 0
-    while fr:
-        k += 1; nx = []
-        for a in fr:
-            for b in nb[a]:
-                if d[b] > k: d[b] = k; nx.append(b)
-        fr = nx
-    return d, nb
-
-
-def shape_ear(V, F, L):
-    """Fit the base-mesh ear to the F03 outline (side) and the F01 flare (front)."""
-    y, z = V[:, 1], V[:, 2]
-    d, _ = ring_distance(V, F, L); W = V[d >= 3]
-    a = [W[np.argmin(W[:, 2])], W[np.argmax(W[:, 2])], W[np.argmax(W[:, 1])]]
-    A = np.array([[p[1], p[2], 1] for p in a]); B = np.array([(10.5, 36.5), (28.0, 84.0), (40.5, 68.0)])
-    M = np.linalg.solve(A, B)
-    yz = np.c_[y, z, np.ones(len(V))] @ M
-    # protrusion from the plane of the boundary loop
-    bl = V[L]; G = np.c_[bl[:, 1], bl[:, 2], np.ones(len(L))]
-    pl, *_ = np.linalg.lstsq(G, bl[:, 0], rcond=None)
-    p = V[:, 0] - np.c_[y, z, np.ones(len(V))] @ pl
-    ph, t = T.side_to_param(yz[:, 0], yz[:, 1])
-    xh = H.surface(ph, t)[:, 0]
-    fr = 10 + (yz[:, 1] - 40) * 0.17
-    x = xh + p * 0.95 + np.clip(yz[:, 0] - fr, 0, 40) * 0.30
-    return np.c_[x, yz]
-
-
 # ------------------------------------------------------------------ head
 def build_head():
-    M = T.build(levels=1)
+    M = T.build(levels=1 if LOD > 1 else 2)
     P, F, par = M["co"].copy(), [list(f) for f in M["faces"]], M["param"].copy()
     N0 = len(P)
     n_base, n_ell, _ = proxy_normals(par[:, 0], par[:, 1])
@@ -121,35 +71,24 @@ def build_head():
             j = (i + 1) % n
             F.append([prev[j], prev[i], ring[i], ring[j]])
         prev = ring
-    # ---- ear
-    EV, EF, EL = load_ear(); dist, nbh = ring_distance(EV, EF, EL); EV = shape_ear(EV, EF, EL)
-    HL = M["loops"]["ear"][-1]; m = len(HL); assert m == len(EL), (m, len(EL))
-    hp = np.array([P[i] for i in HL]); ep = EV[EL]
-    best = None
-    for rev in (False, True):
-        h = hp[::-1] if rev else hp
-        for s in range(m):
-            e = np.linalg.norm(np.roll(h, s, 0) - ep, axis=1).sum()
-            if best is None or e < best[0]: best = (e, rev, s)
-    _, rev, s = best
-    HLm = list(np.roll(np.array(HL[::-1] if rev else HL), s))
-    delta = np.array([P[i] for i in HLm]) - EV[EL]
-    from scipy.spatial import cKDTree
-    tr = cKDTree(EV[EL]); d4, i4 = tr.query(EV, k=4); w = 1 / np.maximum(d4, 0.3); w /= w.sum(1, keepdims=True)
-    EV2 = EV + (delta[i4] * w[..., None]).sum(1) * np.where(dist < 5, (1 - dist / 5.0) ** 2, 0)[:, None]
-    A_ = [np.array(sorted(b)) for b in nbh]; fixed = np.zeros(len(EV2), bool); fixed[EL] = True
-    for it in range(8):
-        lap = np.array([EV2[a].mean(0) for a in A_]) - EV2
-        w_ = np.where(dist <= 2, .45, .10); w_[fixed] = 0
-        EV2 = EV2 + lap * w_[:, None]
-    # unit ear uv islands in the band above the scalp
-    eu = np.c_[(EV[:, 1] - EV[:, 1].min()) / 50.0, (EV[:, 2] - EV[:, 2].min()) / 50.0]
-    eu = np.c_[0.80 + eu[:, 0] * 0.12, 0.878 + eu[:, 1] * 0.118]
-    emap = {a: b for a, b in zip(EL, HLm)}
-    for i in range(len(EV)):
-        if i in emap: continue
-        emap[i] = add(EV2[i], eu[i], 1, (0, 0, 0), (0, 0, 0), (100, 0))
-    for f in EF: F.append([emap[i] for i in f])
+    # ---- ear: the opening of the cage is closed, the sculpted ear (yx_ear) grows out of it
+    import yx_ear as ER
+    HL = M["loops"]["ear"][-1]; m = len(HL); q = par[HL]; mid_ = q.mean(0); prev = list(HL)
+    for g in (.5, 0):
+        qq = mid_ + (q - mid_) * g if g else mid_[None]; pp = H.surface(qq[:, 0], qq[:, 1]); n1, n2, _ = proxy_normals(qq[:, 0], qq[:, 1]); uu = head_uv(qq[:, 0], qq[:, 1]); ring = [add(pp[i], uu[i], 0, n1[i], n2[i], qq[i]) for i in range(len(qq))]
+        for i in range(m):
+            j = (i + 1) % m; F.append([prev[i], prev[j], ring[j], ring[i]] if g else [prev[i], prev[j], ring[0]])
+        prev = ring
+    c0 = np.mean([P[i] for i in HL], 0); f0 = F[-1]; nn_ = np.cross(np.array(P[f0[1]]) - P[f0[0]], np.array(P[f0[2]]) - P[f0[0]])
+    if nn_[0] < 0:
+        for k in range(len(F) - 2 * m, len(F)): F[k] = F[k][::-1]
+    hx = lambda y, z: H.surface(*T.side_to_param(y, z))[:, 0]; EV, EF, ff = ER.build(hx, lod=LOD); k0 = len(P)
+    earq = []
+    for i, p in enumerate(EV):
+        if ff[i] and i < int(ff.sum()) - (32 if LOD > 1 else 60): earq.append(len(P))
+        add(p, (.80 + p[1] / 45 * .1062 if ff[i] else .80 + 22 / 45 * .1062, .8785 + (p[2] - 34) / 50 * .118 if ff[i] else .8785 + 9 / 50 * .118), 1, (0, 0, 0), (0, 0, 0), (100, 0))
+    f0 = np.array([EV[i] for i in EF[0]]); sgn = np.cross(f0[1] - f0[0], f0[2] - f0[0])[0]
+    for f in EF: F.append([i + k0 for i in (f if sgn > 0 else f[::-1])])
     nEar = len(P)
     # ---- mouth interior (half), open at the centre line
     ML = M["loops"]["mouth"][-1]; k = len(ML)
@@ -210,6 +149,7 @@ def build_head():
     me.normals_split_custom_set_from_vertices(N3.tolist())
     set_attr(me, "region", rg2)
     ow = np.where(rg2 >= 2, 0.0, 1.0)
+    eq = np.zeros(len(P)); eq[earq] = 1; ow = np.where(np.r_[eq, eq[off]] > 0, 0.0, ow); ow = np.where((rg2 == 0) & (P2[:, 2] < -24), 0.0, ow)          # no contour shell inside of the ear and in the overlap with the body
     ax = np.abs(P2[:, 0]); fz = P2[:, 2]
     ex = ((ax - T.EYE_X) / 27.0) ** 2 + ((fz - 78) / 13.0) ** 2; front = P2[:, 1] < -12
     ow = np.where((rg2 == 0) & front & (ex < 1.0), 0.0, ow)
@@ -317,9 +257,9 @@ LASH_MM = dict(up_len=57.0, up_lo=-4.5, up_hi=9.5, lo_len=46.0, lo_lo=-5.0, lo_h
 
 def upper_lash_path(n=40):
     """Lid margin followed by the wing, (n,3) in mm and the running length."""
-    s = np.linspace(0.012, 0.432, 31)
+    s = np.linspace(0.012, 0.402, 30)
     C = T.eye_curve(s); A = S_xz(C[:, 0], C[:, 1])
-    W = np.array([(58.4, -35.1, 80.9), (61.8, -33.1, 80.8), (65.6, -31.0, 81.5), (69.4, -28.8, 82.7), (73.2, -26.4, 84.4)])          # stands off the temple: the wing lies on top of the side hair (H01, H03)
+    W = np.array([(53.6, -41.4, 83.15), (56.8, -38.0, 82.5), (60.0, -35.2, 82.2), (63.4, -32.6, 82.4), (66.8, -30.0, 83.2), (70.2, -27.4, 84.5)])          # stands off the temple: the wing lies on top of the side hair (H01, H03)
     A = np.vstack([A, W])
     return spline(A, n)
 
@@ -342,7 +282,8 @@ def build_lashes():
             f = (0.55 + (-h) * 0.42 + off)[:, None]; q = P + fwd * f + up * h * np.interp(fu, [0, .7, 1], [1, .9, .5])[:, None]
         else:
             f = 0.55 + 5.2 * np.sin(np.clip(h / 9.5, 0, 1) * np.pi / 2)
-            q = P + fwd * (f * np.interp(fu, [0, .12, .5, .8, 1], [.45, .75, 1, .8, .35]) + off)[:, None] + up * (h * H1)[:, None]
+            q = P + fwd * (f * np.interp(fu, [0, .12, .4, .62, .8, 1], [.45, .75, .92, .50, .28, .15]) + off)[:, None] + up * (h * H1)[:, None]
+        b = S_xz(np.clip(q[:, 0], 13.0, 61.0), q[:, 2]); d = ((q - b) * fwd).sum(1) - np.maximum(q[:, 0] - 61.0, 0) * fwd[:, 0]; q = q + fwd * (np.maximum(.8 + .10 * max(h, 0) - d, 0) * smoothstep(.30, .55, fu))[:, None]          # always in front of the lid
         rows.append(q); vs.append((h + 4.5) / 14.0)
     V, U, F = strip(rows, fu, vs)
     U = np.c_[U[:, 0] * 0.98 + 0.01, 0.5 + U[:, 1] * 0.49]
@@ -360,7 +301,7 @@ def build_lashes():
     V2, U2, F2 = strip(rows, u, vs)
     U2 = np.c_[U2[:, 0] * 0.98 + 0.01, 0.255 + U2[:, 1] * 0.235]; F2 = [f[::-1] for f in F2]
     # outer corner wedge: closes the gap between wing and lower lash line
-    e_ = np.vstack([T.eye_curve(np.linspace(.615, .512, 9)), [(61.6, 81.0), (64.0, 81.3)]]); q_ = spline(e_, 14); wk_ = np.interp(np.linspace(0, 1, 14), [0, .35, .8, 1], [.24, .52, .88, .70])
+    e_ = np.vstack([T.eye_curve(np.linspace(.615, .512, 9)), [(59.4, 81.2), (60.6, 81.9)]]); q_ = spline(e_, 14); wk_ = np.interp(np.linspace(0, 1, 14), [0, .35, .8, 1], [.24, .52, .88, .70])
     nr_ = np.gradient(q_, axis=0); nr_ = unit(np.stack([nr_[:, 1], -nr_[:, 0]], 1))
     rows, vs = [], []
     for k_, v_ in ((-1.5, 1.0), (0, .5), (1.5, 0.0)):

@@ -30,7 +30,7 @@ def materials():
     MT = yx_mat; MT.scene_light(); M = {}
     M["white"] = tex_or("ClothWhite", "#FAF4F8", S_W, D_W, "T_YX_Cloth_White.png"); M["bodice"] = tex_or("ClothBodice", "#FAF4F8", S_W, D_W, "T_YX_Bodice.png"); M["collar"] = tex_or("ClothCollar", "#FAF4F8", S_W, D_W, "T_YX_Collar.png")
     M["skirt"] = tex_or("ClothSkirt", "#FAF4F8", S_W, D_W, "T_YX_Skirt.png"); M["sleeve"] = tex_or("ClothSleeve", "#FAF4F8", S_W, D_W, "T_YX_Sleeve.png"); M["train"] = tex_or("ClothTrain", "#FAF4F8", S_W, D_W, "T_YX_Train.png")
-    M["white_in"] = tex_or("ClothWhiteInner", "#DFD5DF", "#D2C7D4", "#B5A8B8", None); M["skirt_in"] = tex_or("ClothSkirtInner", "#DED3DE", "#D0C4D2", "#B2A5B6", None); M["petti"] = tex_or("Petticoat", "#A79CB4", "#C9BED0", "#A397AE", None)
+    M["suit"] = tex_or("BaseSuit", "#CFC7D8", "#D6CCDC", "#B9ADC4", None); M["white_in"] = tex_or("ClothWhiteInner", "#DFD5DF", "#D2C7D4", "#B5A8B8", None); M["skirt_in"] = tex_or("ClothSkirtInner", "#DED3DE", "#D0C4D2", "#B2A5B6", None); M["petti"] = tex_or("Petticoat", "#A79CB4", "#C9BED0", "#A397AE", None)
     M["dark"] = tex_or("Lining", "#5E5669", "#B9AEC1", "#8F849A", "T_YX_Cloth_Dark.png"); M["ribbon"] = tex_or("Ribbon", "#524A5B", "#B4A8BE", "#877B92", "T_YX_Ribbon.png", rim=.35)
     M["leather"] = tex_or("Leather", "#4E4656", "#B0A3BA", "#877B92", None, rim=.45); M["edge"] = tex_or("ClothEdge", "#EFE6E4", "#D8CCD8", "#B9ABBA"); M["cream"] = tex_or("CreamBorder", "#EFE3D8", "#D6C8C8", "#B4A4A6")
     M["boot"] = tex_or("BootLeather", "#F8F1F5", "#E2D8E1", "#C6BAC9", "T_YX_Boot.png"); M["boot_in"] = tex_or("BootInner", "#D9CFDF", "#C6BBCF", "#A99DB5"); M["patent"] = MT.matcap("YX_M_Patent", "T_YX_MC_Black.png", ao=False)
@@ -47,8 +47,27 @@ def outline(objs, mat, th):
         if o is not None: yx_mat.add_outline(o, mat, th)
 
 
+HEADSET = ("YX_Head", "YX_Eye", "YX_Iris", "YX_Lash", "YX_Brow", "YX_Teeth", "YX_Tongue", "YX_Hair")
+
+
+def proportions(on):
+    """Final head proportions (yx_shape). Off: back to the traced coordinates, in which the parts are built and fitted to each other."""
+    import yx_shape; importlib.reload(yx_shape); O = np.array([0, 0, CHIN_Z])
+    for o in [q for q in bpy.data.objects if q.type == "MESH" and q.name.startswith(HEADSET)]:
+        a = o.data.attributes.get("co0"); n = len(o.data.vertices)
+        if a is not None: V = np.empty(n * 3); a.data.foreach_get("vector", V); V = V.reshape(-1, 3)
+        elif on: V = get_co(o.data)
+        else: continue
+        if on:
+            if a is None: at = o.data.attributes.new("co0", "FLOAT_VECTOR", "POINT"); at.data.foreach_set("vector", V.ravel())
+            V = yx_shape.warp((V - O) * 1e3, "YX_Hair" in o.name) * 1e-3 + O
+        else: o.data.attributes.remove(o.data.attributes["co0"])
+        o.data.vertices.foreach_set("co", V.ravel()); o.data.update()
+
+
 def run(parts):
     setup_scene(); M = materials(); MT = yx_mat; t0 = time.time(); log = []
+    if set(parts) & {"head", "hair"}: proportions(False)
     def tick(n): log.append(f"{n}:{time.time() - t0:.1f}s")
     if "head" in parts:
         import yx_head_surface, yx_head_topo, yx_head_uv, yx_head as HD
@@ -59,55 +78,52 @@ def run(parts):
         me.polygons.foreach_set("material_index", np.where(np.asarray(mi) == 1, 4, np.where(info["quiet"], 1, 0)).astype(np.int32)); set_attr(me, "AO", np.ones(len(me.vertices))); MT.add_outline(o, F["ol_skin"], .00045, vgroup="OL"); tick("head")
     if "body" in parts:
         import yx_body, yx_build_body; importlib.reload(yx_body); importlib.reload(yx_build_body); purge("YX_Body"); o = yx_build_body.build()
-        m = MT.toon("YX_M_Skin_Body", base="#FFFFFF", shade="#EADDE6", deep="#D8C6D4", th=.34, soft=.13, dth=.13, ao_strength=.40, rim=.10, rim_color="#FFF6F6", vcol=None if os.path.exists(MT.TEX + "/T_YX_Skin_Body.png") else "Col", tex="T_YX_Skin_Body.png" if os.path.exists(MT.TEX + "/T_YX_Skin_Body.png") else None); o.data.materials.append(m); MT.add_outline(o, M["ol_skin"], .0006); tick("body")
+        m = MT.toon("YX_M_Skin_Body", base="#FFFFFF", shade="#EADDE6", deep="#D8C6D4", th=.34, soft=.13, dth=.13, ao_strength=.40, rim=.10, rim_color="#FFF6F6", tex_open="T_YX_Skin_Body_base.png", vcol=None if os.path.exists(MT.TEX + "/T_YX_Skin_Body.png") else "Col", tex="T_YX_Skin_Body.png" if os.path.exists(MT.TEX + "/T_YX_Skin_Body.png") else None); o.data.materials.append(m); MT.add_outline(o, M["ol_skin"], .0006); tick("body")
     if "dress" in parts:
         import yx_dress as DR; importlib.reload(DR)
-        for p in ("YX_Bodice", "YX_Belt", "YX_Skirt", "YX_Collar_", "YX_Sleeve", "YX_Train", "YX_Petti", "YX_Stream", "YX_Bow", "YX_Shorts"): purge(p)
+        for p in ("YX_Bodice", "YX_Belt", "YX_Skirt", "YX_Collar_", "YX_Sleeve", "YX_Train", "YX_Petti", "YX_Stream", "YX_Bow", "YX_Shorts", "YX_BaseSuit"): purge(p)
         for n in ("YX_Collar",):
             if n in bpy.data.objects: bpy.data.objects.remove(bpy.data.objects[n])
         O = DR.build(M); np.savez_compressed(WORK + "/dress_surf.npz", **DR.SURF); dk = [o for o in O if o.name.startswith(("YX_Belt", "YX_Bow", "YX_TrainLining"))]
         outline([o for o in O if o not in dk], M["ol_cloth"], .0008); outline(dk, M["ol_dark"], .0006)
-        import yx_build_body; importlib.reload(yx_build_body); yx_build_body.shorts(M); tick("dress")
+        import yx_build_body; importlib.reload(yx_build_body); yx_build_body.base_suit(M); tick("dress")
     if "boots" in parts:
-        import yx_boots as BT; importlib.reload(BT); purge("YX_Boot"); O, S = BT.build(M); np.savez_compressed(WORK + "/boot_surf.npz", **S); outline(O, M["ol_cloth"], .0007); tick("boots")
+        import yx_boots as BT; importlib.reload(BT); purge("YX_Boot"); O, S = BT.build(M); np.savez_compressed(WORK + "/boot_surf.npz", **S); outline(O, M["ol_cloth"], .0007); import yx_build_body; yx_build_body.fit_feet(); tick("boots")
     if "trim" in parts:
         import yx_orn, yx_trim as TR; importlib.reload(yx_orn); importlib.reload(TR)
         for p in ("YX_CollarBand", "YX_Piping", "YX_Stars", "YX_Choker", "YX_BootStars"): purge(p)
         S = dict(np.load(WORK + "/dress_surf.npz")); O = TR.build(S, dict(np.load(WORK + "/boot_surf.npz")), M); outline([o for o in O if "Stars" in o.name], M["ol_gold"], .00035); outline([o for o in O if o.name in ("YX_Choker", "YX_CollarBand")], M["ol_dark"], .0004); tick("trim")
     if "acc" in parts:
-        import yx_orn, yx_acc as AC; importlib.reload(yx_orn); importlib.reload(AC); purge("YX_Acc"); O = AC.build(M); tick("acc")
+        import yx_orn, yx_acc as AC; importlib.reload(yx_orn); importlib.reload(AC); purge("YX_Acc"); proportions(True); O = AC.build(M); tick("acc")          # seated on the hair in its final shape
     if "hair" in parts:
         import yx_hair as HR; importlib.reload(HR); purge("YX_Hair"); O = HR.build(M); tick("hair")
     hide_under_dress()
     if "export" in parts: log.append(str(export_scene()))
     if "ao" in parts:
         import_ao()
-        for q in ("T_YX_Skin_Head.png", "T_YX_Skin_Body.png"):
+        for q in ("T_YX_Skin_Head.png", "T_YX_Skin_Body.png", "T_YX_Skin_Head_base.png", "T_YX_Skin_Body_base.png"):
             im = bpy.data.images.get(q)
             if im: im.reload()
         b = bpy.data.objects.get("YX_Body")
         if b and os.path.exists(MT.TEX + "/T_YX_Skin_Body.png"):
-            MT.toon("YX_M_Skin_Body", base="#FFFFFF", shade="#EADDE6", deep="#D8C6D4", th=.34, soft=.13, dth=.13, ao_strength=.40, rim=.10, rim_color="#FFF6F6", tex="T_YX_Skin_Body.png")
+            MT.toon("YX_M_Skin_Body", base="#FFFFFF", shade="#EADDE6", deep="#D8C6D4", th=.34, soft=.13, dth=.13, ao_strength=.40, rim=.10, rim_color="#FFF6F6", tex_open="T_YX_Skin_Body_base.png", tex="T_YX_Skin_Body.png")
         tick("ao")
     return M, log
 
 
 def hide_under_dress():
-    """Mask modifier: skin that is covered by boots, bodice and sleeves (keeps the base body intact)."""
+    """The body stays complete under every garment.  The vertex group only tells the occlusion bake which skin is covered by the outfit."""
     o = bpy.data.objects.get("YX_Body")
     if o is None: return
+    m = o.modifiers.get("YX_HideCovered")
+    if m: o.modifiers.remove(m)
     V = get_co(o.data); d = np.load(WORK + "/body_cache.npz"); w = d["warm"]
     if len(w) != len(V): return
-    z = V[:, 2]
-    inner = (z < .296) | ((z > .955) & (z < 1.285) & (w < .5)); hid = inner | ((w >= .5) & (z > .985) & (z < 1.285))
-    for nm, h in (("HiddenByInner", inner), ("HiddenByOutfit", hid)):              # inner: collar, belts, skirt and boots only; outfit: with the wide sleeves
-        g = o.vertex_groups.get(nm) or o.vertex_groups.new(name=nm); g.remove(list(range(len(V)))); g.add([int(i) for i in np.where(h)[0]], 1.0, "REPLACE")
-    m = o.modifiers.get("YX_HideCovered") or o.modifiers.new("YX_HideCovered", "MASK"); m.vertex_group = g.name; m.invert_vertex_group = True
+    z = V[:, 2]; h = (z < .296) | ((z > .955) & (z < 1.285) & (w < .5)) | ((w >= .5) & (z > .985) & (z < 1.285)); g = o.vertex_groups.get("HiddenByOutfit") or o.vertex_groups.new(name="HiddenByOutfit"); g.remove(list(range(len(V)))); g.add([int(i) for i in np.where(h)[0]], 1.0, "REPLACE")
     if LOD == 1 and "YX_Smooth" not in o.modifiers: u = o.modifiers.new("YX_Smooth", "SUBSURF"); u.levels = u.render_levels = 1; u.use_limit_surface = False      # round silhouettes in the review build
     if LOD > 1 and "YX_Smooth" in o.modifiers: o.modifiers.remove(o.modifiers["YX_Smooth"])
-    for k, nm in enumerate(("YX_HideCovered", "YX_Smooth", "YX_Outline")):
-        i = o.modifiers.find(nm)
-        if i >= 0: o.modifiers.move(i, min(k, len(o.modifiers) - 1))
+    i = o.modifiers.find("YX_Smooth")
+    if i > 0: o.modifiers.move(i, 0)
 
 
 def export_scene(path=None):

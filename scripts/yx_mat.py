@@ -14,7 +14,7 @@ def srgb(h, a=1.0):
 
 
 def image(name, data=False):
-    p = f"{TEX}/{name}"
+    p = f"{TEX}/{name}"; name = os.path.basename(name)
     im = bpy.data.images.get(name)
     if im is None:
         im = bpy.data.images.load(p); im.name = name
@@ -141,14 +141,21 @@ def finish(m, t, color, alpha=None, cull=False, blend=False):
     return m
 
 
+def open_ao(t):
+    """Baked occlusion of the full outfit; softened when parts are taken off (scene["yx_open"] = 1), otherwise their shade would stay behind."""
+    a = t.attr("AO").outputs["Fac"]; o = t.attr("yx_open", "VIEW_LAYER").outputs["Fac"]; s = t.math("MULTIPLY_ADD", a, .22, .80, clamp=True); return t.math("ADD", t.math("MULTIPLY", a, t.math("SUBTRACT", 1.0, o)), t.math("MULTIPLY", s, o))
+
+
 def toon(name, base="#FFFFFF", shade="#D8CFE2", deep="#B3A6C4", tex=None, alpha_tex=False, ao=True, ao_strength=.55, th=.46, soft=.10,
-         dth=.20, dsoft=.14, wash=0.0, rim=.15, rim_color="#FFFFFF", vcol=None, uv=None, tint=None, normal=None, back=None, blend=False, cull=False):
+         dth=.20, dsoft=.14, wash=0.0, rim=.15, rim_color="#FFFFFF", vcol=None, uv=None, tint=None, normal=None, back=None, blend=False, cull=False, tex_open=None):
     """Standard surface. tex: image name, multiplied by `tint`; back: colour/texture used on back faces."""
     m, t = new_mat(name); g = t.n("ShaderNodeGroup"); g.node_tree = toon_group(); al = None
     if tex:
         im = t.n("ShaderNodeTexImage", interpolation="Linear", extension="REPEAT"); im.image = image(tex)
         if uv: u = t.n("ShaderNodeUVMap", uv_map=uv); t.l(u.outputs[0], im.inputs[0])
         col = im.outputs[0]; al = im.outputs[1] if alpha_tex else None
+        if tex_open and os.path.exists(f"{TEX}/src/{tex_open}"):                                     # skin without the shadows of hair and clothes, used when scene["yx_open"] = 1
+            i2 = t.n("ShaderNodeTexImage", interpolation="Linear", extension="REPEAT"); i2.image = image("src/" + tex_open); col = t.mix(t.attr("yx_open", "VIEW_LAYER").outputs["Fac"], col, i2.outputs[0])
         if tint: col = t.mix(1.0, col, srgb(tint), "MULTIPLY")
     else:
         c = t.n("ShaderNodeRGB"); c.outputs[0].default_value = srgb(base); col = c.outputs[0]
@@ -158,7 +165,7 @@ def toon(name, base="#FFFFFF", shade="#D8CFE2", deep="#B3A6C4", tex=None, alpha_
     if back:
         c = t.n("ShaderNodeRGB"); c.outputs[0].default_value = srgb(back); col = t.mix(geo.outputs["Backfacing"], col, c.outputs[0])
     t.l(col, g.inputs["Base"]); g.inputs["Shade"].default_value = srgb(shade); g.inputs["Deep"].default_value = srgb(deep)
-    if ao: a = t.attr("AO"); t.l(a.outputs["Fac"], g.inputs["AO"])
+    if ao: t.l(open_ao(t), g.inputs["AO"])
     else: g.inputs["AO"].default_value = 1.0
     for k, v in (("AO Strength", ao_strength), ("Threshold", th), ("Softness", soft), ("Deep Threshold", dth), ("Deep Softness", dsoft), ("Wash", wash), ("Rim", rim)):
         g.inputs[k].default_value = v
@@ -181,7 +188,7 @@ def hair_mat(name="YX_M_Hair"):
     """Toon hair: strand sheet x painted tint (HC), layer occlusion (AO), broken highlight (HL)."""
     m, t = new_mat(name); im = t.n("ShaderNodeTexImage", interpolation="Linear", extension="REPEAT"); im.image = image("T_YX_Hair.png")
     c = t.mix(1.0, im.outputs[0], t.attr("HC").outputs["Color"], "MULTIPLY"); g = t.n("ShaderNodeGroup"); g.node_tree = toon_group(); geo = t.n("ShaderNodeNewGeometry")
-    t.l(c, g.inputs["Base"]); g.inputs["Shade"].default_value = srgb("#DAD5E4"); g.inputs["Deep"].default_value = srgb("#BFB9D1"); t.l(t.attr("AO").outputs["Fac"], g.inputs["AO"])
+    t.l(c, g.inputs["Base"]); g.inputs["Shade"].default_value = srgb("#DAD5E4"); g.inputs["Deep"].default_value = srgb("#BFB9D1"); t.l(open_ao(t), g.inputs["AO"])
     for k, v in (("AO Strength", .72), ("Threshold", .43), ("Softness", .11), ("Deep Threshold", .215), ("Deep Softness", .11), ("Wash", .55), ("Rim", .22)): g.inputs[k].default_value = v
     g.inputs["Rim Color"].default_value = srgb("#FFFAFF"); t.l(geo.outputs["Normal"], g.inputs["Normal"])
     # highlight: painted band x light side, broken up by the strand sheet
@@ -225,13 +232,13 @@ def matcap(name, tex, tint="#FFFFFF", ao=False, rim=0.0):
 
 
 def scene_light(v=(-0.38, -0.80, 0.62)):
-    s = bpy.context.scene; s["yx_light"] = [float(x) for x in Vector(v).normalized()]
+    s = bpy.context.scene; s["yx_open"] = s.get("yx_open", 0.0); s["yx_light"] = [float(x) for x in Vector(v).normalized()]
 
 
 def build_face_mats():
     scene_light()
     M = {}
-    M["skin"] = toon("YX_M_Skin_Head", tex="T_YX_Skin_Head.png", shade="#EADDE6", deep="#D8C6D4", th=.33, soft=.13, dth=.13, ao_strength=.35, rim=.10, rim_color="#FFF6F6")
+    M["skin"] = toon("YX_M_Skin_Head", tex="T_YX_Skin_Head.png", tex_open="T_YX_Skin_Head_base.png", shade="#EADDE6", deep="#D8C6D4", th=.33, soft=.13, dth=.13, ao_strength=.35, rim=.10, rim_color="#FFF6F6")
     M["mouth"] = toon("YX_M_MouthInside", tex="T_YX_Skin_Head.png", shade="#D9A5AE", deep="#B98088", ao=False, rim=0)
     M["white"] = flat("YX_M_EyeWhite", tex="T_YX_EyeWhite.png")
     M["iris"] = flat("YX_M_Iris", tex="T_YX_Iris.png")

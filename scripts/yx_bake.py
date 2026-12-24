@@ -60,7 +60,7 @@ if "face" in MODE:
     n = 1400; uu, vv = np.meshgrid((np.arange(n) + .5) / n, 1 - (np.arange(n) + .5) / n); ph, t = HU.uv_to_param(uu.ravel(), vv.ravel()); m = (np.abs(ph) < 112) & (vv.ravel() < .80); P = np.zeros((n * n, 3), np.float32); I = np.where(m)[0]
     for i in range(0, len(I), 1 << 17): q = I[i:i + (1 << 17)]; P[q] = H.surface(ph[q], t[q])
     G = P.reshape(n, n, 3); du = np.gradient(G, axis=1); dv = np.gradient(G, axis=0); nn = np.cross(dv, du).reshape(-1, 3); nn /= np.maximum(np.linalg.norm(nn, axis=1, keepdims=True), 1e-9); nn = np.where((nn * (P - np.array([0, 10, 90.0]))).sum(1, keepdims=True) < 0, -nn, nn)
-    W = P[I] * 1e-3 + np.array([0, 0, 1.4607], np.float32); Nn = nn[I]; S = scene(lambda q: q.startswith(("YX_Hair", "YX_Acc_Crystal", "YX_Acc_Black"))); L = np.array([-.22, -.80, .72]); L /= np.linalg.norm(L); k = 7; hit = np.zeros(len(I), np.float32)
+    import yx_shape; W = (yx_shape.warp(P[I]) * 1e-3 + np.array([0, 0, 1.4607])).astype(np.float32); Nn = nn[I]; S = scene(lambda q: q.startswith(("YX_Hair", "YX_Acc_Crystal", "YX_Acc_Black"))); L = np.array([-.22, -.80, .72]); L /= np.linalg.norm(L); k = 7; hit = np.zeros(len(I), np.float32)
     for j in range(k):
         d = np.tile((L + rng.normal(size=3) * .035), (len(I), 1)).astype(np.float32); r = S.run((W + Nn * 8e-4).astype(np.float32), d, query="DISTANCE"); hit += (r < .075)
     sh = np.zeros(n * n, np.float32); sh[I] = hit / k; sh = sh.reshape(n, n); occ = np.zeros(n * n, np.float32); occ[I] = occlusion(S, W.astype(np.float32), Nn.astype(np.float32), .040, 14, 8e-4); occ = cv2.GaussianBlur(occ.reshape(n, n), (0, 0), 2.2)

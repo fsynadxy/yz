@@ -33,7 +33,7 @@ def build():
         blob((s * .040, -.060, 1.386), (.045, .03, .010), (.965, .905, .925), .30)    # clavicle shade
         blob((s * .012, -.045, 1.383), (.010, .02, .012), (.930, .840, .872), .45)
     g = np.exp(-((z - .870) / .045) ** 2) * (z < .95); c *= 1 - g[:, None] * np.array([.055, .085, .055])
-    gn = np.clip((z - 1.395) / .03, 0, 1); c = c * (1 - gn[:, None]) + c * np.array([.925, .870, .905]) * gn[:, None]
+    gn = np.clip((z - 1.395) / .03, 0, 1); c = c * (1 - gn[:, None]) + c * np.array([.990, .976, .985]) * gn[:, None]
     inner = np.exp(-((ax - .004) / .010) ** 2) * np.clip((.88 - z) / .05, 0, 1) * np.clip((z - .22) / .1, 0, 1); c *= 1 - inner[:, None] * np.array([.05, .085, .055])
     # finger nails: soft pink, glossy edge
     import json
@@ -46,20 +46,31 @@ def build():
     return o
 
 
-def shorts(mats):
-    """Fitted safety shorts under the pleated skirt, offset from the body faces so they follow every pose."""
-    o = bpy.data.objects["YX_Body"]; me = o.data; V = get_co(me); n = np.empty(len(V) * 3); me.vertices.foreach_get("normal", n); n = n.reshape(-1, 3); w = np.load(WORK + "/body_cache.npz")["warm"]
-    F = [tuple(p.vertices) for p in me.polygons]; k = (V[:, 2] > .918) & (V[:, 2] < 1.168) & (w < .4); F = [f for f in F if all(k[i] for i in f)]; u = sorted({i for f in F for i in f}); m = {v: i for i, v in enumerate(u)}
-    P = V[u] + n[u] * .0022; G = [[m[i] for i in f] for f in F]
-    # leg openings: order the border loops and even out their steps
+FOOT = ([-.14, -.10, -.06, -.01, .04, .09], [.7871, .7383, .7302, .8826, .9999, 1.002], [.0107, -.1538, -.6155, -.2906, -.0152, -.0009], -.7557, .8373, .4054, -2.2882)          # depth knots; width; shift (cm); toes: drop (cm), height, forward (cm); instep forward (cm)
+
+
+def fit_feet():
+    """The boots are cut narrower than the bare foot.  A smooth narrowing (found by a search that ray-tests every vertex against the boot)
+    puts the whole foot inside, so that the body can stay complete under the boots."""
+    from scipy.interpolate import PchipInterpolator
+    o = bpy.data.objects["YX_Body"]; me = o.data; P = get_co(me); yk, sx, dx, tz, th, ty, iy = FOOT; sg = np.where(P[:, 0] < 0, -1.0, 1.0); x = np.abs(P[:, 0]); low = P[:, 2] < .292
+    f = smoothstep(.20, .09, P[:, 2]) * low; y = np.clip(P[:, 1], yk[0], yk[-1]); toe = smoothstep(-.02, -.075, P[:, 1]); Q = P.copy(); c = .030
+    Q[:, 0] = np.maximum(x * (1 - f) + (c + (x - c) * PchipInterpolator(yk, sx)(y) + PchipInterpolator(yk, dx)(y) * .01) * f, 0) * sg; Q[:, 2] += toe * f * (tz * .01 + (P[:, 2] - .012) * (th - 1)); Q[:, 1] += toe * f * ty * .01 + f * (1 - toe) * iy * .01
+    me.vertices.foreach_set("co", Q.ravel()); me.update()
+
+
+def base_suit(mats, lo=.918, hi=1.303):
+    """Strapless one-piece worn directly on the body under every garment: offset from the body faces, smoothed like stretched cloth."""
     from yx_geo import tube, Bag
     from scipy.ndimage import gaussian_filter1d
+    o = bpy.data.objects["YX_Body"]; me = o.data; V = get_co(me); n = np.empty(len(V) * 3); me.vertices.foreach_get("normal", n); n = n.reshape(-1, 3); w = np.load(WORK + "/body_cache.npz")["warm"]
+    F = [tuple(p.vertices) for p in me.polygons]; k = (V[:, 2] > lo) & (V[:, 2] < hi) & (w < .4); F = [f for f in F if all(k[i] for i in f)]; u = sorted({i for f in F for i in f}); m = {v: i for i, v in enumerate(u)}; B0, N0 = V[u], n[u]; G = [[m[i] for i in f] for f in F]; P = B0 + N0 * .0012
     e = {}
     for f in G:
         for i in range(len(f)): a = tuple(sorted((f[i], f[(i + 1) % len(f)]))); e[a] = e.get(a, 0) + 1
-    nb = {}
+    E = np.array(list(e)); deg = np.bincount(E.ravel(), minlength=len(P)).astype(float); nb = {}
     for (a, b), c in e.items():
-        if c == 1 and P[a, 2] < .965: nb.setdefault(a, []).append(b); nb.setdefault(b, []).append(a)
+        if c == 1: nb.setdefault(a, []).append(b); nb.setdefault(b, []).append(a)
     seen = set(); loops = []
     for s in list(nb):
         if s in seen: continue
@@ -68,7 +79,11 @@ def shorts(mats):
             q = [x for x in nb[L[-1]] if x not in seen]
             if not q: break
             L.append(q[0]); seen.add(q[0])
-        if len(L) > 8: loops.append(L); P[L] = gaussian_filter1d(P[L], 3.0, axis=0, mode="wrap")
-    r = mesh_obj("YX_Shorts", P, G, uvs=np.c_[P[:, 0] * 3 + .5, P[:, 2] * 3 % 1], collection="YX_Dress", mats=[mats["white_in"]]); set_attr(r.data, "AO", np.ones(len(P))); B = Bag()
-    for L in loops: t, f = tube(P[np.array(L + [L[0]])], .0016, 5, caps=False); B.add(t, f)
-    B.make("YX_ShortsHem", "YX_Dress", [mats["leather"]]); return r
+        if len(L) > 8: loops.append(L)
+    for _ in range(26):                                                          # stretch: smooth, but never under the skin
+        S = np.zeros_like(P); np.add.at(S, E[:, 0], P[E[:, 1]]); np.add.at(S, E[:, 1], P[E[:, 0]]); P = P + .5 * (S / deg[:, None] - P)
+        for L in loops: P[L] = gaussian_filter1d(B0[L] + N0[L] * .0012, 3.0, axis=0, mode="wrap")
+        d = ((P - B0) * N0).sum(1); hi_ = np.interp(B0[:, 2], [.95, 1.10, 1.14, 1.29], [.0045, .0040, .0020, .0020]); lo_ = np.interp(B0[:, 2], [1.10, 1.14, 1.25, 1.27], [.0019, .0010, .0010, .0019]); P = P + N0 * (np.clip(d, lo_, np.maximum(hi_, lo_)) - d)[:, None]
+    r = mesh_obj("YX_BaseSuit", P, G, uvs=np.c_[P[:, 0] * 3 + .5, P[:, 2] * 3 % 1], collection="YX_Dress", mats=[mats["suit"]]); set_attr(r.data, "AO", np.ones(len(P))); B = Bag()
+    for L in loops: t, f = tube(P[np.array(L + [L[0]])], .0011, 5, caps=False); B.add(t, f)
+    B.make("YX_BaseSuitHem", "YX_Dress", [mats["leather"]]); return r

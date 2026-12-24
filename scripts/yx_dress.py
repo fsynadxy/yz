@@ -313,7 +313,7 @@ def bow_pieces():
 def build(mats):
     """mats: dict white, dark, gold, black, ..."""
     B = Body(arms=False); W, D, E = mats["white"], mats["dark"], mats["edge"]; O = []
-    bod = bodice_grid(B); SURF["bodice"] = bod; O.append(shell("YX_Bodice", bod, COL, (mats["bodice"], W, E), thick=.0016, closed=True, out=-1))
+    bod = clear_of(bodice_grid(B), tree=B.t, axis=WAIST, gap=.0044); SURF["bodice"] = bod; O.append(shell("YX_Bodice", bod, COL, (mats["bodice"], W, E), thick=.0016, closed=True, out=-1))
     for nm, z, off in (("YX_Belt1", 1.2215, .0016), ("YX_Belt2", 1.1735, .0036)):
         g = belt_grid(bod, z, .0190, off); SURF[nm] = g; O.append(shell(nm, g, COL, (mats["leather"],) * 3, thick=.0016, closed=True, out=-1))
     sk = clear_of(skirt_grid(bod), tree=B.t, axis=WAIST, gap=lambda z: np.interp(z, [.888, 1.11, 1.150, 1.166], [.0105, .0095, .0040, .0])); SURF["skirt"] = sk; O.append(shell("YX_Skirt", sk, COL, (mats["skirt"], mats["skirt_in"], E), thick=.0014, closed=True, out=-1))

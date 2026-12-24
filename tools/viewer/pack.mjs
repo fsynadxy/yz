@@ -2,6 +2,9 @@ import {NodeIO} from '@gltf-transform/core'; import {ALL_EXTENSIONS, EXTMeshoptC
 await MeshoptEncoder.ready; await MeshoptDecoder.ready;
 const io=new NodeIO().registerExtensions(ALL_EXTENSIONS).registerDependencies({'meshopt.encoder':MeshoptEncoder,'meshopt.decoder':MeshoptDecoder});
 const d=await io.read(process.argv[2] || '../../export/Yinxing_v1_realtime.glb');
-await d.transform(dedup(),prune(),weld(),reorder({encoder:MeshoptEncoder}),quantize({quantizePosition:16,quantizeNormal:10,quantizeTexcoord:14,quantizeColor:8}),textureCompress({encoder:sharp,targetFormat:'webp',quality:92,resize:[2048,2048]}));
+await d.transform(dedup(),prune({keepAttributes:true}),weld(),reorder({encoder:MeshoptEncoder}),quantize({quantizePosition:16,quantizeNormal:10,quantizeTexcoord:14,quantizeColor:8}),textureCompress({encoder:sharp,targetFormat:'webp',quality:92,resize:[2048,2048]}));
 d.createExtension(EXTMeshoptCompression).setRequired(true).setEncoderOptions({method:EXTMeshoptCompression.EncoderMethod.QUANTIZE});
 await io.write('viewer.glb',d); console.log('viewer.glb',(fs.statSync('viewer.glb').size/1e6).toFixed(2),'MB');
+const S = {}, T = process.argv[3] || '../../textures/src';                         // skin without the shadows of clothes and hair, for the inspection views
+for (const [k, f, n] of [['Skin_Head', 'T_YX_Skin_Head_base.png', 2048], ['Skin_Body', 'T_YX_Skin_Body_base.png', 1024]]) S[k] = 'data:image/webp;base64,' + (await sharp(T + '/' + f).resize(n, n).webp({quality: 90}).toBuffer()).toString('base64');
+fs.writeFileSync('skins.json', JSON.stringify(S)); console.log('skins.json', (fs.statSync('skins.json').size / 1e6).toFixed(2), 'MB');

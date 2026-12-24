@@ -220,16 +220,22 @@ def paint_skin():
     lit = np.clip(((px - 4) * .55 - (pz + 14)) / 7.0, 0, 1) * np.clip((px - 2) / 8, 0, 1)
     k = below * (1 - .85 * lit) * np.clip((pz + 40) / 26, .35, 1)
     tex = tex * (1 - k[..., None]) + (tex * hexc("#EADBE4")) * k[..., None]
-    # scalp: hair colour behind the hair line so no skin shows through the strands
-    hl = np.interp(np.abs(px), [0, 14, 28, 40, 50, 57, 61, 66], [153, 151.5, 146, 135, 122, 111, 106, 101])
-    q = np.where(pha < 84, (pz - hl) / 5.0, np.where(pha < 100, np.maximum((pz - 99) / 5.0, (pha - 97) / 4.0), 1.0))
-    ear = np.exp(-np.maximum(((py - 16) / 13.0) ** 2 + ((pz - 60) / 24.0) ** 2 - .55, 0) * 2.2) * (pha > 80) * (pha < 125)
-    neckback = np.clip((pz - np.interp(pha, [90, 110, 140, 180], [44, 28, 14, 6])) / 7, 0, 1)
-    q = np.clip(q, 0, 1) * np.where(pha > 90, neckback, 1) * (1 - ear); q = cv2.GaussianBlur(q.astype(np.float32), (0, 0), 7)
-    tex = tex * (1 - q[..., None]) + hexc("#C4B9D6") * q[..., None]
+    # scalp (F01-F04): fine strands combed back from a feathered hair line, so the head also reads without the hair objects
+    phs = up((ph.reshape(n, n)).astype(np.float32)); tt4 = up(t.reshape(n, n).astype(np.float32)); r_ = np.random.default_rng(21); apx = np.abs(px)
+    comb = np.degrees(np.arctan2(px, pz - (92 - .86 * (py + 60)))).astype(np.float32)                       # strands run back from the hair line and down to the nape
+    def fibre(k, seed, bend=0.0):
+        q_ = np.random.default_rng(seed).random(int(400 * k) + 8).astype(np.float32); return np.interp((comb + 190 + bend * np.sin(py * .06 + comb * .08)) * k, np.arange(len(q_)), q_).astype(np.float32)
+    f1, f2, f3 = fibre(.55, 1, 1.2), fibre(1.7, 2, .8), fibre(4.6, 3, .5)
+    hl = np.interp(apx, [0, 5, 14, 28, 40, 50, 57, 61, 65], [150, 152.5, 152, 147, 137, 124.5, 113, 104, 96]); ks = np.clip((pha - 70) / 24, 0, 1); ks = ks * ks * (3 - 2 * ks); line = hl * (1 - ks) + np.interp(pha, [70, 82, 92, 100, 109, 118, 128, 150, 180], [100, 92, 86, 82, 78, 56, 34, 16, 9]) * ks
+    d_ = pz - line + (f2 - .5) * 7.0 + (f3 - .5) * 7.0; q = np.clip(d_ / 6.0 + .25, 0, 1); q = q * q * (3 - 2 * q); fine = np.clip((d_ + 9) / 9, 0, 1) * np.clip((f3 - .62) / .2, 0, 1) * .45; q = np.maximum(q, fine)
+    q = cv2.GaussianBlur(q.astype(np.float32), (0, 0), 1.6); sc = hexc("#CDC3DC") + (hexc("#E9E2F0") - hexc("#CDC3DC")) * (np.clip(f1 * .55 + f2 * .75 - .38, 0, 1) * .9)[..., None]; sc = sc + (hexc("#A498BF") - sc) * (np.clip(.52 - (f2 * .6 + f3 * .5), 0, 1) * 1.15)[..., None]
+    sc = sc + (hexc("#F6F1F9") - sc) * (np.exp(-((pz - 171 - 5 * (f1 - .5)) / 10.0) ** 2) * np.clip(f2 * 1.2 - .15, 0, 1) * .75)[..., None]; sc = sc * (1 - .10 * np.clip((60 - pz) / 50, 0, 1))[..., None]
+    tex = tex * (1 - .10 * np.clip(cv2.GaussianBlur(np.clip(d_ / 6 + 1.2, 0, 1).astype(np.float32), (0, 0), 14), 0, 1)[..., None] * (1 - hexc("#E3CBD8")) / .2)
+    tex = tex * (1 - q[..., None]) + sc * q[..., None]
     # ear islands and mouth lining in the free band on top
     band = vv4 > .868
     tex[band] = hexc("#F6E3E8")
+    import yx_ear; ec = Canvas(0, 45, 34, 84, 12, hexc("#FAEBEE")); yx_ear.paint(ec); x0, x1, y0, y1 = int(.80 * N), int((.80 + .1062) * N), int((1 - .8785 - .118) * N), int((1 - .8785) * N); tex[y0:y1, x0:x1] = cv2.resize(ec.rgb, (x1 - x0, y1 - y0), interpolation=cv2.INTER_AREA)
     x4 = (np.arange(N) + .5) / N
     mth = band & (np.repeat(x4[None, :], N, 0) < .30)
     gm = np.clip((vv4 - .88) / .1, 0, 1)[..., None]; mc = hexc("#C77C86") * (1 - gm) + hexc("#A35664") * gm

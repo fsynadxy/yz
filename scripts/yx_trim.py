@@ -62,11 +62,11 @@ def build(S, boot, mats):
     V = (P[:, None] + B_[:, None] * (prof[:, 0] / 2)[None, :, None] * w[:, None, None] + N[:, None] * (prof[:, 1] * .0008)[None, :, None]).reshape(-1, 3)
     B.add(V, F, U); B.mirror(); O.append(B.make("YX_CollarBand", COL, [mats["leather"]]))
     # ================================================= gold piping
-    G = Bag(); fr = Surf(bod); sf = Surf(sk)
+    G = Parts("Bodice"); fr = Surf(bod); sf = Surf(sk)
     for pts in ([(283, 263), (287.5, 283), (292.5, 300), (293.5, 318), (293.8, 332)], [(331.5, 263), (328.5, 283), (324, 300), (323.4, 318), (323.2, 332)]):
         P, N = on(fr, dens(pts, 34), .0008); piping(G, P, N, .0021, .0010)
     # skirt seams follow the pleat crests: constant u, picked at the hem pixel
-    nuS = sk.shape[1]; hem = sk[-1]; crest = {}
+    G.to("Skirt"); nuS = sk.shape[1]; hem = sk[-1]; crest = {}
     for px in (237, 280, 339, 382):
         x = A(px, 0)[0]; f = np.where(hem[:, 1] < -.05)[0]; r = np.hypot(hem[f, 0], hem[f, 1] + .018)
         j = f[np.argmin(np.abs(hem[f, 0] - x) - 0.6 * (r - r.mean()))]; us = np.full(30, j / nuS); vs = np.linspace(.045, 1, 30); P, N = grid_line(sk, us, vs, .0011, True, -1); piping(G, P, N, .0024, .0010, taper=np.r_[np.linspace(.6, 1, 6), np.ones(24)])
@@ -76,24 +76,23 @@ def build(S, boot, mats):
         u_, v_ = arc_uv(Gr, False); nv, nu = Gr.shape[:2]; W = u_[:, -1]; H = v_[-1].mean()
         a = np.array([(np.interp(d, u_[i], np.linspace(0, 1, nu)), i / (nv - 1)) for i in np.linspace(int(nv * .22), nv - 1, 40).astype(int)]); vb = 1 - d / H; a = a[a[:, 1] < vb - .004]
         uu = np.linspace(a[-1, 0], 1, 150); b = np.c_[uu, np.full(150, vb)]; q = np.vstack([a, b]); return grid_line(Gr, q[:, 0], q[:, 1], .0014, False, out)
-    e = np.vstack([np.c_[np.zeros(60), np.linspace(.12, 1, 60)], np.c_[np.linspace(0, 1, 190), np.ones(190)]]); P, N = grid_line(sp, e[:, 0], e[:, 1], 0, False, -1); V, F = tube(P, .0014, 6); Gm = Bag(); Gm.add(V, F, m=1)
+    e = np.vstack([np.c_[np.zeros(60), np.linspace(.12, 1, 60)], np.c_[np.linspace(0, 1, 190), np.ones(190)]]); P, N = grid_line(sp, e[:, 0], e[:, 1], 0, False, -1); V, F = tube(P, .0014, 6); Gm = Parts("Train"); Gm.add(V, F, m=1)
     P0, N0 = inset(sp, .0140, -1); piping(Gm, P0, N0, .0022, .0009, m=0)
-    # sleeve hem: cream rolled border + fine gold line
+    Gm.to("Sleeve")                                                               # sleeve hem: cream rolled border + fine gold line
     us = np.linspace(0, 1, 200, endpoint=True); P, N = grid_line(sl, us % 1.0, np.ones(200), 0, True, 1); V, F = tube(P, .0021, 6, caps=False); Gm.add(V, F, m=1)
     P, N = grid_line(sl, us, np.full(200, .962), .0012, True, 1); piping(Gm, P, N, .0016, .0008)
     for k in ("tier1", "tier2"):
         P, N = grid_line(S[k], us, np.ones(200), 0, True, 1); V, F = tube(P, .0010, 5, caps=False); Gm.add(V, F, m=1)
-    P, N = grid_line(cg, np.linspace(0, 1, 120), np.ones(120), 0, False, 1); V, F = tube(P, .0011, 5); Gm.add(V, F, m=1)
+    P, N = grid_line(cg, np.linspace(0, 1, 120), np.ones(120), 0, False, 1); V, F = tube(P, .0011, 5); Gm.to("Collar").add(V, F, m=1); Gm.to("Train")
     # pointed overlay: rolled edge on its three free sides
     e = np.vstack([np.c_[np.zeros(40), np.linspace(.30, 1, 40)], np.c_[np.linspace(0, 1, 70), np.ones(70)], np.c_[np.ones(40), np.linspace(1, .35, 40)]]); P, N = grid_line(ov, e[:, 0], e[:, 1], 0, False, -1); V, F = tube(P, .0010, 5); Gm.add(V, F, m=1)
     e = np.c_[np.linspace(.04, .97, 60), np.full(60, .975)]; P, N = grid_line(ov, e[:, 0], e[:, 1], .0012, False, -1); piping(Gm, P, N, .0014, .0007)
     # streamer borders
     for j in (0., 1.):
         P, N = grid_line(st, np.full(40, j), np.linspace(0, 1, 40), 0, False, 1); V, F = tube(P, .0009, 4); Gm.add(V, F, m=1)
-    Gm.mirror(); O.append(Gm.make("YX_PipingSides", COL, [mats["gold"], mats["cream"]]))
-    O.append(G.make("YX_Piping", COL, [mats["gold"], mats["cream"]])); Gb = Bag(); P, N = grid_line(bp, np.linspace(0, 1, 120), np.ones(120), 0, False, 1); V, F = tube(P, .0013, 6); Gb.add(V, F); O.append(Gb.make("YX_PipingBack", COL, [mats["cream"]]))
+    Gm.mirror(); O += Gm.make("YX_Piping", COL, [mats["gold"], mats["cream"]]) + G.make("YX_Piping", COL, [mats["gold"], mats["cream"]]); Gb = Bag(); P, N = grid_line(bp, np.linspace(0, 1, 120), np.ones(120), 0, False, 1); V, F = tube(P, .0013, 6); Gb.add(V, F); O.append(Gb.make("YX_Piping_TrainBack", COL, [mats["cream"]]))
     # ================================================= stars and crosses (mirrored set)
-    M = Bag(); slv = Surf(S["tier1"], S["tier2"], sl); col = Surf(cg, closed=False)
+    M = Parts("Collar"); slv = Surf(S["tier1"], S["tier2"], sl); col = Surf(cg, closed=False)
     def put(px, py, part, surf, off=.0025, tilt=None, up=None, bag=M, face=.55):
         """Ornament at an A01 pixel; face: how far it turns from the surface normal towards the front view."""
         x, z = A(px, py); p, n = surf.front(x, z)
@@ -103,14 +102,14 @@ def build(S, boot, mats):
     dn = lambda a, b: np.array([A(*a)[0] - A(*b)[0], 0, A(*a)[1] - A(*b)[1]])
     # arm: large cross on the collar flap, then a ladder of stars down to the cuff (A01 right half)
     put(395, 268, cross(.086, .036, "A"), col, .0030, up=dn((395, 268), (398, 315)))
-    lad = [((383, 306), .036, .021), ((386.5, 322), .034, .017), ((390, 336), .034, .023), ((394, 351), .036, .023)]
+    M.to("Sleeve"); lad = [((383, 306), .036, .021), ((386.5, 322), .034, .017), ((390, 336), .034, .023), ((394, 351), .036, .023)]
     for (px, py), h, w in lad: put(px, py, cross(h, w, "B"), slv, .0030, up=dn((384, 311), (396, 360)))
     put(398, 367, cross(.060, .028, "B"), slv, .0030, up=dn((398, 371), (403, 399)))
     P, N = on(slv, dens([(403, 398), (407, 405), (413, 414), (420, 421)], 20), .0028); chain(M, P)
     for (px, py), h, w in (((419.5, 411), .044, .027), ((426.5, 434), .040, .027), ((433, 455), .030, .022)): put(px, py, cross(h, w, "B"), slv, .0030, up=dn((419, 411), (436, 466)))
     # swags on the sleeve
     P, N = on(slv, dens([(361, 306), (366, 319), (374, 326), (381, 321), (385, 314)], 26), .0030); chain(M, P, scale=.85)
-    P, N = on(col, dens([(393, 283), (384, 277), (374, 272), (364, 266)], 22), .0030); chain(M, P, scale=.85)
+    P, N = on(col, dens([(393, 283), (384, 277), (374, 272), (364, 266)], 22), .0030); chain(M.to("Collar"), P, scale=.85); M.to("Train")
     # train: three clusters on the front panel
     tr = Surf(sp, closed=False); tro = Surf(sp, ov, closed=False)
     put(427.5, 590, cross(.167, .036, "A"), tro, .0035, up=dn((427, 590), (438, 682)))
@@ -131,24 +130,24 @@ def build(S, boot, mats):
         if p is not None: M.add(*place(cross(h, w, k), p + n * .003, n, (-.12 if px > 170 else -.05, 0, 1)))
     Q = [back(*q) for q in dens([(192, 590), (184, 612), (168, 630), (150, 640), (138, 618), (132, 598)], 30)]; Q = [p + n * .003 for p, n in Q if p is not None]
     if len(Q) > 6: chain(M, np.array(Q), bead_every=9, bm=1)
-    # sleeve back swags
+    M.to("Sleeve")                                                                # sleeve back swags
     for pts in ([(184, 262), (196, 296), (183, 322), (176, 352), (170, 380), (152, 418)], [(120, 440), (138, 428), (152, 420), (168, 428), (184, 448)]):
         Q = [back(px, py, slv) for px, py in dens(pts, 34)]; Q = [p + n * .003 for p, n in Q if p is not None]
         if len(Q) > 6: chain(M, np.array(Q), bead_every=8, bm=1)
     p, n = back(153, 420, slv); M.add(*place(cross(.095, .030, "A"), p + n * .003, n))
     p, n = back(181, 318, slv); M.add(*place(cross(.040, .024, "B"), p + n * .003, n))
     # streamer pendants
-    e = st[-1].mean(0) + np.array([0, 0, .010]); M.add(*place(cross(.098, .020, "A", .7), e + np.array([0, -.003, .026]), (.15, -1, 0)))
-    M.mirror(); O.append(M.make("YX_StarsSides", COL, [mats["gold"], mats["pearl"]], smooth=False))
+    e = st[-1].mean(0) + np.array([0, 0, .010]); M.to("Train").add(*place(cross(.098, .020, "A", .7), e + np.array([0, -.003, .026]), (.15, -1, 0)))
+    M.mirror(); O += M.make("YX_Stars", COL, [mats["gold"], mats["pearl"]], smooth=False)
     # ================================================= centre pieces
-    C = Bag(); f2 = Surf(cg, cg * np.array([-1, 1, 1]), closed=False); fb = Surf(bod)
+    K = C = Parts("CollarBrooch"); f2 = Surf(cg, cg * np.array([-1, 1, 1]), closed=False); fb = Surf(bod)
     # brooch over the crossing of the lapels, the pendant hangs free in front of the bodice (A01 Z 1.361-1.256)
     zz = np.linspace(1.252, 1.345, 20); yy = np.array([min([q[0][1] for q in (f2.front(.0008, h), fb.front(.0008, h)) if q[0] is not None and abs(q[0][2] - h) < .006] or [-.10]) for h in zz]); k = np.polyfit(zz, yy, 1)[0]; c0 = np.min(yy - k * zz) - .0045; ln = lambda h: np.array([.0008, k * h + c0, h]); up_ = unit(ln(1.36) - ln(1.26)); nn_ = unit(np.array([0, -1.0, k])); nn_ = unit(nn_ - up_ * (nn_ @ up_))
     C.add(*place(cross(.104, .036, "C"), ln(1.3600) + nn_ * .0005, nn_, up_)); C.add(*place(star(.031, .052, .0070), ln(1.3370) + nn_ * .0020, nn_, up_)); C.add(*ball(.0034, ln(1.3370) + nn_ * .0085, 8, 6), m=2)
     for sx in (-1, 1):
         x_ = .0008 + sx * .0300; q, nn = f2.front(x_, 1.3185); a_ = q + nn * .0025; q, nn2 = fb.front(.0008 + sx * .0150, 1.2905); b_ = q + nn2 * .0045; m_ = ln(1.2915) + nn_ * .001; chain(C, catenary(a_, b_, .005, out=(0, -.002, 0)), scale=.70); chain(C, catenary(b_, m_, .002), scale=.70)
         C.add(*place(cross(.022, .009, "B"), b_ + np.array([0, -.0005, .003]), nn2)); C.add(*place(cross(.022, .010, "B"), a_ + np.array([0, -.001, .006]), nn))
-    bl = lambda G_, x: (lambda S_: S_)(Surf(G_))
+    C.to("Belt")
     for nm, zc in (("YX_Belt1", 1.2265), ("YX_Belt2", 1.1785)):
         s1 = Surf(S[nm])
         for x, w_, h_ in ((-.0235, .0125, .0270), (.0300, .0235, .0315)):
@@ -157,7 +156,7 @@ def build(S, boot, mats):
                 if w_ > .02: C.add(*ball(.00125, p + n * .0012 + np.array([dx, 0, dz]), 6, 5))
         h = s1.t.ray_cast(Vector((.0004, 1.0, zc - .005)), Vector((0, -1, 0))); C.add(*place(star(.0180, .0270, .0034), np.array(h[0]) + np.array([0, .0012, 0]), (0, 1, 0)))        # back of the belt (U03)
     # skirt swags with a star pendant (A01 left half)
-    sk1 = Surf(sk)
+    C.to("Skirt"); sk1 = Surf(sk)
     P, N = on(sk1, dens([(293, 343), (289, 360), (281, 374), (268, 386)], 26), .0045); chain(C, P); P, N = on(sk1, dens([(268, 386), (260, 381), (254, 372), (257, 360)], 18), .0045); chain(C, P)
     P, N = on(sk1, dens([(268, 386), (278, 394), (290, 395), (302, 388), (311, 374)], 30), .0045); chain(C, P)
     p, n = sk1.front(*A(267, 388)); C.add(*place(cross(.066, .022, "A"), p + n * .005, n, (.06, 0, 1)))
@@ -167,7 +166,7 @@ def build(S, boot, mats):
     for dz, r in ((.012, .0030), (.050, .0040), (.066, .0034)): C.add(*ball(r, (x, y, b[2] - dz), 8, 6))
     C.add(*place(cross(.118, .046, "B", .6), (x, y, b[2] - .058)))
     # ================================================= choker
-    import yx_head_surface as H
+    import yx_head_surface as H; C.to("Choker")
     ph = np.arange(72) / 72 * 360 - 180; ring_ = H.surface(ph, np.full(72, H.ROW["neck2"] * .55 + H.ROW["neck1"] * .45)) * 1e-3; ring_[:, 2] += CHIN_Z; c = np.array([0, .004, 0]); rows = []
     d = ring_ - c; d[:, 2] = 0; d = unit(d); zc = 1.4390 + .0030 * -np.cos(np.radians(ph)) * -1; zc = 1.4400 - .0045 * np.cos(np.radians(ph))
     for dz, o in ((-.0047, .0006), (-.0036, .0019), (.0036, .0019), (.0047, .0006)): q = ring_ + d * o; q[:, 2] = zc + dz; rows.append(q)
@@ -179,7 +178,7 @@ def build(S, boot, mats):
     yb = lambda z_: bt.ray_cast(Vector((.0004, -1, z_)), Vector((0, 1, 0)))[0].y
     top = np.array([0, fy - .0022, z0 - .0045]); low = np.array([0, min(yb(1.384), yb(1.392)) - .0040, 1.374]); up_ = top - low; nrm = np.cross(np.array([1.0, 0, 0]), unit(up_)); nrm = nrm if nrm[1] < 0 else -nrm
     C.add(*place(cross(.058, .030, "S", .60), top, nrm, up_)); C.add(*ball(.0022, top - unit(up_) * .018 + nrm * .003, 8, 6), m=2)
-    O.append(C.make("YX_StarsCentre", COL, [mats["gold"], mats["pearl"], mats["crystal"]], smooth=False))
+    O += C.make("YX_Stars", COL, [mats["gold"], mats["pearl"], mats["crystal"]], smooth=False)
     # ================================================= boots
     Bt = Bag(); bg, cu = boot["boot"], boot["cuff"]; bs = Surf(bg); cs = Surf(cu)
     def bp_(z, dx=0.0, S_=bs):

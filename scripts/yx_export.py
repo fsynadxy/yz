@@ -17,8 +17,11 @@ HAIR_GAIN = .90            # the exported hair sheet is brightened by 1/HAIR_GAI
 PBR = {"Gold": ("#C6B49E", .60, .36, .16), "GoldBorder": ("#D6C8B4", .50, .40, .20), "Silver": ("#CBC3CC", .60, .30, .16), "BlackSteel": ("#5C5466", .55, .34, .30), "Patent": ("#4A4452", .10, .24, .45), "Pearl": ("#E9E0E8", .0, .22, .22), "Crystal": ("#A9AEEA", .0, .08, .30)}
 TEXS = {"Skin_Head": "T_YX_Skin_Head.png", "MouthInside": "T_YX_Skin_Head.png", "Skin_Body": "T_YX_Skin_Body.png", "EyeWhite": "T_YX_EyeWhite.png", "Iris": "T_YX_Iris.png", "Lash": "T_YX_Lash.png", "Hair": "T_YX_Hair_RT.png", "Petal": "T_YX_Petal.png",
         "ClothWhite": "T_YX_Cloth_White.png", "ClothBodice": "T_YX_Bodice.png", "ClothCollar": "T_YX_Collar.png", "ClothSkirt": "T_YX_Skirt.png", "ClothSleeve": "T_YX_Sleeve.png", "ClothTrain": "T_YX_Train.png", "Lining": "T_YX_Cloth_Dark.png", "Ribbon": "T_YX_Ribbon.png", "BootLeather": "T_YX_Boot.png"}
-GROUPS = dict(Head=("Head",), Face=("Eye", "Iris", "Lash", "Brow", "Teeth", "Tongue"), Body=("Body",), Hair_Front=("Hair_L01", "Hair_L02", "Hair_L03", "Hair_L06"), Hair_Back=("Hair_L04", "Hair_L05", "Hair_L08"),
-              Dress=("Bodice", "Belt", "Skirt", "Collar", "Shorts", "Bow", "Petti", "Choker"), Sleeves=("Sleeve",), Train=("Train", "Stream"), Boots=("Boot_", "BootC", "BootH", "BootS"), Ornaments=("Stars", "Piping"), HairOrnaments=("Acc",))
+from yx_parts import PARTS
+_SUB = {"Body": (("Head", ("Head",)), ("Face", ("Eye", "Iris", "Lash", "Brow", "Teeth", "Tongue")), ("Body", ("Body",))), "Hair": (("Hair_Front", ("Hair_L01", "Hair_L02", "Hair_L03", "Hair_L06")), ("Hair_Back", ("Hair_L04", "Hair_L05", "Hair_L08")))}
+GROUPS = {}                                                                     # one mesh per garment (yx_parts), so that every piece can be taken off at runtime
+for _k, _n, _pre in PARTS:
+    for _g, _p in _SUB.get(_k, ((_k, tuple(q[3:] for q in _pre)),)): GROUPS[_g] = _p
 
 
 def toon_of(key):
@@ -60,11 +63,12 @@ def mat(key, fbx=False):
     m.use_backface_culling = key in ("Skin_Head", "Skin_Body", "Hair"); t.l(sh, o.inputs[0]); return m
 
 
-def baked_light(me, keys):
-    """COLOR_0 = the master toon ramp evaluated per vertex (light from the upper left of the viewer)."""
+def baked_light(me, keys, opened=False):
+    """COLOR_0 = the master toon ramp evaluated per vertex (light from the upper left of the viewer).  opened: without the shade of the rest of the outfit (COLOR_1)."""
     n = len(me.vertices); L = len(me.loops); vi = np.empty(L, np.int32); me.loops.foreach_get("vertex_index", vi); cn = np.empty(L * 3, np.float32); me.corner_normals.foreach_get("vector", cn); cn = cn.reshape(-1, 3)
     N = np.zeros((n, 3)); np.add.at(N, vi, cn); N = unit(N); a = np.ones(n, np.float32); A = me.attributes.get("AO")
     if A is not None and len(A.data) == n: A.data.foreach_get("value", a)
+    if opened: a = np.clip(.22 * a + .80, 0, 1)
     pm = np.empty(len(me.polygons), np.int32); me.polygons.foreach_get("material_index", pm); ls = np.empty(len(me.polygons), np.int32); me.polygons.foreach_get("loop_total", ls); vm = np.zeros(n, np.int32); vm[vi] = np.repeat(pm, ls)
     C = np.ones((n, 4), np.float32); half = (N @ LIGHT) * .5 + .5
     for i, k in enumerate(keys):
@@ -87,9 +91,9 @@ def build():
         dg = bpy.context.evaluated_depsgraph_get(); dg.update()
         for o in src:
             me = bpy.data.meshes.new_from_object(o.evaluated_get(dg), preserve_all_data_layers=True, depsgraph=dg); q = bpy.data.objects.new("R_" + o.name[3:], me); C.objects.link(q); made.append(q); keys = [m.name.replace("YX_M_", "") if m else "ClothEdge" for m in me.materials]
-            col = baked_light(me, keys)
-            for nm in [x.name for x in me.attributes if x.name in ("AO", "LAO", "HC", "HL", "Col", "region", "hp")]: me.attributes.remove(me.attributes[nm])
-            ca = me.color_attributes.new("Color", "FLOAT_COLOR", "POINT"); ca.data.foreach_set("color", col.ravel()); me.color_attributes.active_color = me.color_attributes["Color"]; me.color_attributes.render_color_index = me.color_attributes.active_color_index
+            col, col1 = baked_light(me, keys), baked_light(me, keys, True)
+            for nm in [x.name for x in me.attributes if x.name in ("AO", "LAO", "HC", "HL", "Col", "region", "hp", "co0", "RING", "STRAND")]: me.attributes.remove(me.attributes[nm])
+            ca = me.color_attributes.new("Color", "FLOAT_COLOR", "POINT"); ca.data.foreach_set("color", col.ravel()); cb = me.color_attributes.new("ColorOpen", "FLOAT_COLOR", "POINT"); cb.data.foreach_set("color", col1.ravel()); me.color_attributes.active_color = me.color_attributes["Color"]; me.color_attributes.render_color_index = me.color_attributes.active_color_index
             for i, k in enumerate(keys): me.materials[i] = bpy.data.materials.get("YXR_" + k) or mat(k) if not k.startswith("Outline") else bpy.data.materials.get("YXR_ClothEdge") or mat("ClothEdge")
             for g in list(q.vertex_groups): q.vertex_groups.remove(g)
             me.calc_loop_triangles(); tris += len(me.loop_triangles)
@@ -113,7 +117,7 @@ def run():
     for q in bpy.context.view_layer.objects: q.select_set(False)
     for q in fin: q.select_set(True)
     bpy.context.view_layer.objects.active = fin[0]
-    bpy.ops.export_scene.gltf(filepath=f"{OUT}/{NAME}.glb", use_selection=True, export_format="GLB", export_yup=True, export_apply=False, export_vertex_color="ACTIVE", export_all_vertex_colors=False, export_normals=True, export_tangents=False, export_materials="EXPORT", export_image_format="AUTO",
+    bpy.ops.export_scene.gltf(filepath=f"{OUT}/{NAME}.glb", use_selection=True, export_format="GLB", export_yup=True, export_apply=False, export_vertex_color="ACTIVE", export_all_vertex_colors=True, export_normals=True, export_tangents=False, export_materials="EXPORT", export_image_format="AUTO",
                               export_animations=False, export_skins=False, export_morph=False, export_cameras=False, export_lights=False)
     for m in [m for m in bpy.data.materials if m.name.startswith("YXR_")]: mat(m.name[4:], fbx=True)
     bpy.ops.export_scene.fbx(filepath=f"{OUT}/{NAME}.fbx", use_selection=True, object_types={"MESH"}, mesh_smooth_type="OFF", path_mode="COPY", embed_textures=True, colors_type="LINEAR", axis_forward="-Z", axis_up="Y", bake_anim=False)

@@ -5,6 +5,7 @@ import sys, os
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import yx_mat
 from yx_common import *
+from yx_parts import ORDER, part_of
 
 OUT = sys.argv[1]; os.makedirs(OUT, exist_ok=True); SPP = int(os.environ.get("YX_SPP", "24"))
 #         yaw, pitch, centre x, y, z, width, height, picture height
@@ -28,13 +29,17 @@ def modifiers(name, on):
         if m: m.show_render = on; m.show_viewport = on
 
 
-def open_ao(on, keep={}):
-    """The baked occlusion belongs to the full outfit: soften it while only a part of the outfit is shown."""
-    if on:
-        for o in [q for q in bpy.data.objects if q.type == "MESH" and not q.hide_render and q.data.attributes.get("AO")]: A = o.data.attributes["AO"]; a = np.empty(len(A.data), np.float32); A.data.foreach_get("value", a); keep[o] = a; A.data.foreach_set("value", np.clip(.78 + .26 * a, 0, 1))
-    else:
-        for o, a in keep.items(): o.data.attributes["AO"].data.foreach_set("value", a)
-        keep.clear()
+def wear(keys, hide=()):
+    """Only these parts are worn; the shade of everything that is missing is taken away (scene["yx_open"])."""
+    k = keys.split()
+    for o in bpy.data.objects:
+        if o.type == "MESH": o.hide_render = part_of(o.name) not in k or bool(hide and o.name.startswith(hide))
+    bpy.context.scene["yx_open"] = 0.0 if len(k) == len(ORDER) else 1.0
+
+
+#        yaw outside, yaw inside / back, centre x, y, z, width, height
+PIECE = {"Base": (24, 200, 0, 0, 1.11, .44, .44), "Bodice": (24, 200, 0, 0, 1.24, .32, .32), "Skirt": (24, 200, 0, 0, .90, .66, .66), "Belt": (24, 200, 0, 0, 1.09, .36, .36), "Collar": (24, 200, 0, 0, 1.30, .44, .30), "Sleeve": (24, 200, 0, 0, .99, .84, .84),
+         "Train": (24, 200, 0, .08, .60, 1.24, 1.24), "Boots": (24, 200, 0, 0, .185, .42, .42), "Choker": (24, 200, 0, -.03, 1.41, .14, .14), "Hair": (24, 200, 0, .06, 1.08, 1.32, 1.32), "HairAcc": (24, 200, .02, 0, 1.52, .50, .50)}
 
 
 def wire(o, r):
@@ -47,28 +52,33 @@ def wire(o, r):
 def main(names):
     ALL = ("YX_",)
     for n in names:
-        show(ALL); modifiers("YX_Outline", True); modifiers("YX_HideCovered", True); bpy.context.view_layer.material_override = None
+        show(ALL); modifiers("YX_Outline", True); bpy.context.scene["yx_open"] = 0.0; bpy.context.view_layer.material_override = None
         if n.startswith("CAM_"): import yx_finish_cams as K; yaw, cx, cy, cz, w, h, res, d = K.CAMS[n]; snap(n, yaw, cx, cy, cz, w, h, res, persp=d)
         elif n in CLOSE: yaw, p, cx, cy, cz, w, h, res = CLOSE[n]; snap(n, yaw, cx, cy, cz, w, h, res, pitch=p)
         elif n == "inner":                                                      # U01-U03: only the inner garment
-            show(ALL, ("YX_Sleeve", "YX_Train", "YX_Streamer", "YX_Petticoat", "YX_StarsSides", "YX_PipingSides", "YX_PipingBack", "YX_Acc", "YX_Hair")); b = bpy.data.objects["YX_Body"]; b.modifiers["YX_HideCovered"].vertex_group = "HiddenByInner"
-            im = bpy.data.images["T_YX_Skin_Body.png"]
-            if im.packed_file: im.unpack(method="REMOVE")
-            im.filepath = yx_mat.TEX + "/src/T_YX_Skin_Body_base.png"; im.reload()                                          # skin without the shadows of the sleeves
-            open_ao(True)
+            wear("Body Base Bodice Skirt Belt Collar Boots Choker", ("YX_Petticoat",))
             for k, yaw in (("inner_front", 0), ("inner_right", -90), ("inner_back", 180)): snap(k, yaw, 0, 0, .74, .62, 1.50, 2000)
-            open_ao(False); b.modifiers["YX_HideCovered"].vertex_group = "HiddenByOutfit"; im.filepath = yx_mat.TEX + "/T_YX_Skin_Body.png"; im.reload()
+        elif n == "steps":                                                      # from the base body to the finished figure, one garment after the other
+            for i in range(1, len(ORDER)): wear(" ".join(ORDER[:i + 1])); snap(f"step_{i:02d}", 24, .02, .04, .87, .95, 1.8, 1500)
+        elif n == "stepsback":
+            for i in (1, 3, 5, 7, 9): wear(" ".join(ORDER[:i + 1])); snap(f"stepback_{i:02d}", 200, 0, .06, .87, .95, 1.8, 1500)
+        elif n == "pieces":                                                     # every garment on its own, outside and inside
+            for k, box in PIECE.items():
+                wear(k); snap(f"piece_{k}", box[0], *box[2:], 1100); snap(f"pieceb_{k}", box[1], *box[2:], 1100)
+        elif n == "barehead":                                                   # the head without hair, same framing as the F sheets
+            wear("Body")
+            for y in (0, 32, 90, 150): snap(f"bare_{y}", y, 0, 0, 1.5264, .3139, .3139, 1300)
         elif n == "clay":                                                       # proportions: base body with a plain under layer
-            show(("YX_Body", "YX_Head", "YX_EyeWhite", "YX_Shorts", "YX_Bodice"), ("YX_ShortsHem",)); modifiers("YX_Outline", False); modifiers("YX_HideCovered", False); m, t = yx_mat.new_mat("YX_M_TmpClay"); d = t.n("ShaderNodeBsdfDiffuse"); d.inputs[0].default_value = yx_mat.srgb("#D9D2DC"); t.l(d.outputs[0], t.n("ShaderNodeOutputMaterial").inputs[0])
+            show(("YX_Body", "YX_Head", "YX_EyeWhite", "YX_BaseSuit"), ("YX_BaseSuitHem",)); modifiers("YX_Outline", False); m, t = yx_mat.new_mat("YX_M_TmpClay"); d = t.n("ShaderNodeBsdfDiffuse"); d.inputs[0].default_value = yx_mat.srgb("#D9D2DC"); t.l(d.outputs[0], t.n("ShaderNodeOutputMaterial").inputs[0])
             vl = bpy.context.view_layer; vl.material_override = m; w = bpy.context.scene.world.node_tree.nodes; bg = next(q for q in w if q.type == "BACKGROUND"); lp = bpy.context.scene.world.node_tree; L = bpy.data.lights.new("YX_TmpSun", "SUN"); L.energy = 2.0; L.angle = .5; su = bpy.data.objects.new("YX_TmpSun", L); coll("YX_Tmp").objects.link(su); tr = bpy.context.scene.render
             bg.inputs[1].default_value = .62; global SPP; spp = SPP; SPP = 96
             for k, yaw in (("clay_front", 0), ("clay_side", 90), ("clay_back", 180)):
                 a = np.radians(yaw); v = np.array([-.55, -.75, .75]); su.rotation_euler = Vector((v[0] * np.cos(a) - v[1] * np.sin(a), v[0] * np.sin(a) + v[1] * np.cos(a), v[2])).to_track_quat("Z", "Y").to_euler(); snap(k, yaw, 0, 0, .87, .62, 1.8, 2000, transparent=True)
             bg.inputs[1].default_value = 1; SPP = spp; vl.material_override = None; bpy.data.objects.remove(su, do_unlink=True)
         elif n == "wire":
-            show(("YX_Head", "YX_Body", "YX_Eye", "YX_Iris")); modifiers("YX_Outline", False); modifiers("YX_HideCovered", False); T = [wire(bpy.data.objects["YX_Head"], .00012), wire(bpy.data.objects["YX_Body"], .00014)]
+            show(("YX_Head", "YX_Body", "YX_Eye", "YX_Iris")); modifiers("YX_Outline", False); bpy.context.scene["yx_open"] = 1.0; T = [wire(bpy.data.objects["YX_Head"], .00012), wire(bpy.data.objects["YX_Body"], .00014)]
             snap("wire_face", 0, 0, 0, 1.553, .23, .25, 1500); snap("wire_face34", 48, 0, 0, 1.553, .25, .25, 1500); snap("wire_hand", 30, .23, 0, .86, .16, .20, 1200); bpy.data.objects.remove(T.pop(), do_unlink=True)
-            show(("YX_Bodice", "YX_Collar", "YX_Skirt", "YX_Belt", "YX_SleeveTier", "YX_TmpNone")); T += [wire(bpy.data.objects[k], .00016) for k in ("YX_Bodice", "YX_Collar", "YX_Skirt", "YX_Belt1", "YX_Belt2", "YX_SleeveTierA_L", "YX_SleeveTierA_R", "YX_SleeveTierB_L", "YX_SleeveTierB_R")]; bpy.data.objects["YX_CollarBand"].hide_render = True; open_ao(True); snap("wire_dress", 14, 0, 0, 1.12, .52, .56, 1500); open_ao(False)
+            show(("YX_Bodice", "YX_Collar", "YX_Skirt", "YX_Belt", "YX_SleeveTier", "YX_TmpNone")); T += [wire(bpy.data.objects[k], .00016) for k in ("YX_Bodice", "YX_Collar", "YX_Skirt", "YX_Belt1", "YX_Belt2", "YX_SleeveTierA_L", "YX_SleeveTierA_R", "YX_SleeveTierB_L", "YX_SleeveTierB_R")]; bpy.data.objects["YX_CollarBand"].hide_render = True; snap("wire_dress", 14, 0, 0, 1.12, .52, .56, 1500)
             for o in T: bpy.data.objects.remove(o, do_unlink=True)
         elif n == "layers":                                                     # hair layers in key colours
             K = {"L01": "#E79AA8", "L02": "#EFB27E", "L03": "#E8D27A", "L04_BackM": "#8FB8E0", "L04_BackI": "#5F7FA8", "L05": "#8CCDB4", "L06": "#C58AD0", "L08": "#9A93A8"}; show(("YX_Hair", "YX_Head", "YX_Eye", "YX_Iris", "YX_Lash", "YX_Brow")); keep = {}

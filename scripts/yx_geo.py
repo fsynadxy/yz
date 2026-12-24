@@ -185,6 +185,16 @@ class Bag:
         set_attr(o.data, "AO", np.ones(self.n)); return o
 
 
+class Parts:
+    """A Bag per garment: add() goes to the current part, make() returns one object for each."""
+
+    def __init__(self, part): self.B, self.part = {}, part
+    def to(self, part): self.part = part; return self
+    def add(self, *a, **k): self.B.setdefault(self.part, Bag()).add(*a, **k)
+    def mirror(self): [b.mirror() for b in self.B.values()]
+    def make(self, name, *a, **k): return [b.make(f"{name}_{p}", *a, **k) for p, b in self.B.items()]
+
+
 def grid_sample(G, u, v, closed=False):
     """Bilinear point on a (nv, nu, 3) grid; u, v in 0..1."""
     nv, nu = G.shape[:2]; H = np.concatenate([G, G[:, :1]], 1) if closed else G; mu = H.shape[1] - 1

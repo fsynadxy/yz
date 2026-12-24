@@ -386,6 +386,10 @@ def trimmed(P, F, info):
     for v in bd:
         if P[v, 2] > CH - .06 and abs(P[v, 0]) < .06:
             a = np.arctan2(P[v, 0], -(P[v, 1] - .004)); P[v] = [np.interp(a, az[o], ring[o, j]) for j in range(3)]
+    # even out the neck between the weld and the collar bones: no pleats at the seam
+    E = np.array(sorted({tuple(sorted((f[a], f[(a + 1) % len(f)]))) for f in Fk for a in range(len(f))})); m = np.zeros(len(P)); z = P[:, 2] - CH; m[used] = (np.clip((z[used] + .098) / .030, 0, 1) * (np.hypot(P[used][:, 0], P[used][:, 1] - .01) < .085)); m[[v for v in bd if P[v, 2] > CH - .06]] = 0; deg = np.maximum(np.bincount(E.ravel(), minlength=len(P)), 1)[:, None]
+    for it in range(8):
+        S = np.zeros_like(P); np.add.at(S, E[:, 0], P[E[:, 1]]); np.add.at(S, E[:, 1], P[E[:, 0]]); P = P + (S / deg - P) * m[:, None] * (.55 if it % 2 == 0 else -.30)
     idx = -np.ones(len(P), int); vs = np.where(used)[0]; idx[vs] = np.arange(len(vs))
     return P[vs], [[int(idx[i]) for i in f] for f in Fk], vs
 
