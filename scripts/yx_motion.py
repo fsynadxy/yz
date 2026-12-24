@@ -95,20 +95,22 @@ class Body:
 
 
 def physics(rig, M, f, n):
-    """Second lap of the clip with the simulation at 120 Hz, keyed every third frame."""
-    import json, yx_physics; S = yx_physics.Physics(json.load(open(HERE + "/data/physics.json"))); B = Body(rig); T = n / FPS; last = {}; R = {k: np.array(m) for k, m in M.items()}; S.reset(B(f(0.0)))
+    """Second lap of the clip with the simulation at 120 Hz, keyed every third frame; the last half second runs into the first frame."""
+    import json, yx_physics; S = yx_physics.Physics(json.load(open(HERE + "/data/physics.json"))); B = Body(rig); T = n / FPS; last, first = {}, {}; R = {k: np.array(m) for k, m in M.items()}; S.reset(B(f(0.0)))
     for i in range(1 - n, n + 1):
         for s in (.5, 1): t = (i - 1 + s) / FPS; S.advance(B(f(T if i == n and s == 1 else t % T)), 2, (t - .5 / FPS) % T, T=T)
         if i >= 0 and i % 3 == 0:
             for k, L in S.local().items():
-                q = Matrix((R[k].T @ L @ R[k]).tolist()).to_quaternion(); b = rig.pose.bones[k]
+                q = Matrix((R[k].T @ L @ R[k]).tolist()).to_quaternion(); b = rig.pose.bones[k]; q0 = first.setdefault(k, q.copy()); q = q.slerp(q0, float(smoothstep(n - 15, n, i))) if i > n - 15 and i else q
                 if k in last and last[k].dot(q) < 0: q.negate()
                 last[k] = q.copy(); b.rotation_quaternion = q; b.keyframe_insert("rotation_quaternion", frame=i + 1, group=k)
 
 
-def run(only=None):
+def run(only=None, bake=True):
+    """only: names of clips to renew, the others stay.  bake=False leaves hair and cloth out (quick look, the web page simulates by itself)."""
     rig = bpy.data.objects["YX_Rig"]
-    for a in list(bpy.data.actions): bpy.data.actions.remove(a)
+    for a in list(bpy.data.actions):
+        if not only or a.name in only: bpy.data.actions.remove(a)
     ad = rig.animation_data_create(); M = {b.name: b.matrix_local.to_3x3() for b in rig.data.bones}
     ks = sorted({k for _, f, T in CLIPS for i in range(int(T * 2) + 1) for k in f(i / 2) if k[0] != "@"})          # every clip keys the same bones: nothing of the previous clip is left over
     for name, f, T in CLIPS:
@@ -121,11 +123,11 @@ def run(only=None):
                 if k in last and last[k].dot(q) < 0: q.negate()
                 last[k] = q.copy(); b.rotation_quaternion = q; b.keyframe_insert("rotation_quaternion", frame=i + 1, group=k)
             b = rig.pose.bones["hips"]; b.location = M["hips"].inverted() @ Vector(v.get("@hips", (0, 0, 0))); b.keyframe_insert("location", frame=i + 1, group="hips")
-        physics(rig, M, f, n)
+        if bake: physics(rig, M, f, n)
         A.use_cyclic = True; A.use_frame_range = True; A.frame_start, A.frame_end = 1, n + 1
     ad.action = None
     for b in rig.pose.bones: b.rotation_quaternion = (1, 0, 0, 0); b.location = (0, 0, 0)
     bpy.context.scene.render.fps = FPS; print("clips", [(a.name, a.frame_range[:]) for a in bpy.data.actions])
 
 
-if __name__ == "__main__": run(sys.argv[1].split(",") if len(sys.argv) > 1 else None)
+if __name__ == "__main__": A_ = [a for a in sys.argv[1:] if a != "nobake"]; run(A_[0].split(",") if A_ else None, "nobake" not in sys.argv)

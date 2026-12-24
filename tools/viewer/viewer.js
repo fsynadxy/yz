@@ -48,8 +48,8 @@ const twin = (mesh, m) => {                                                     
 };
 function outline(mesh, name) {                                                    // inverted hull like the outline modifier of the master file; far strands shrink it back inside of the surface
   const k = Object.keys(INK).find(q => name.startsWith(q)); if (!k) return null;
-  const m = new THREE.ShaderMaterial({side: THREE.BackSide, uniforms: {ink: {value: new THREE.Color(INK[k][0])}, w: {value: INK[k][1] * 1e-3}, far: {value: k === 'Hair' || k === 'Petal' ? 1 : 0}},
-    vertexShader: MOVE('uniform float w, far;') + 'vec4 p = modelMatrix * vec4(transformed, 1.); vec3 n = normalize(mat3(modelMatrix) * objectNormal); float d = distance(p.xyz, cameraPosition), f = mix(1., 1. - 1.5 * smoothstep(1.6, 3.4, d), far); p.xyz += n * w * clamp(d * .55, .35, 1.8) * f; gl_Position = projectionMatrix * viewMatrix * p; }',
+  const m = new THREE.ShaderMaterial({side: THREE.BackSide, uniforms: {ink: {value: new THREE.Color(INK[k][0])}, w: {value: INK[k][1] * 1e-3}, far: {value: k === 'Hair' || k === 'Petal' ? 1 : 0}, back: {value: /Cloth|Lining|Ribbon|Petticoat/.test(k) ? .006 : 0}},
+    vertexShader: MOVE('uniform float w, far, back;') + 'vec4 p = modelMatrix * vec4(transformed, 1.); vec3 n = normalize(mat3(modelMatrix) * objectNormal); float d = distance(p.xyz, cameraPosition), f = mix(1., 1. - 1.5 * smoothstep(1.6, 3.4, d), far); p.xyz += n * w * clamp(d * .55, .35, 1.8) * f; gl_Position = projectionMatrix * viewMatrix * p; vec4 q = projectionMatrix * viewMatrix * vec4(p.xyz + normalize(p.xyz - cameraPosition) * back, 1.); gl_Position.z = q.z / q.w * gl_Position.w; }',          // the lines of cloth lie a little deeper: the inner wall of a squeezed fold cannot draw over the outer one
     fragmentShader: 'uniform vec3 ink; void main(){ gl_FragColor = vec4(ink, 1.); \n#include <colorspace_fragment>\n }'});
   return twin(mesh, m);
 }

@@ -53,7 +53,7 @@ def wire(o, r):
 
 RIG_INK = (("#D0466E", "骨骼_身体"), ("#D08A2E", "骨骼_手指"), ("#7D6BD6", "骨骼_头发"), ("#2F9A8F", "骨骼_衣物"), ("#C0579F", "骨骼_发饰"))
 FACES = ("rest", "happy", "joy", "relaxed", "sad", "angry", "surprised", "blink", "blinkLeft", "blinkRight", "aa", "ih", "ou", "ee", "oh")
-MOTION = (("idle", "待机", 60, 20), ("wave_a", "挥手", 34, 8), ("wave_b", "挥手", 50, 8), ("bow", "行礼", 64, 20), ("bow_side", "行礼", 64, 90), ("bow_back", "行礼", 64, 180), ("talk_a", "说话", 46, 20), ("talk_b", "说话", 91, 20))
+MOTION = (("idle", "待机", 60, 20), ("wave_a", "挥手", 34, 8), ("wave_b", "挥手", 50, 8), ("bow", "行礼", 64, 20), ("bow_side", "行礼", 64, 90), ("bow_back", "行礼", 64, 180), ("talk_a", "说话", 46, 20), ("talk_b", "说话", 91, 20), ("turn_a", "转身", 43, 20), ("turn_b", "转身", 58, 20), ("turn_c", "转身", 73, 20), ("turn_d", "转身", 88, 20))
 
 
 def face(name=None):
@@ -65,7 +65,7 @@ def pose(clip=None, frame=1):
     rig = bpy.data.objects["YX_Rig"]; ad = rig.animation_data_create(); ad.action = bpy.data.actions[clip] if clip else None
     if clip: ad.action_slot = ad.action.slots[0]; bpy.context.scene.frame_set(frame)
     else:
-        for b in rig.pose.bones: b.rotation_quaternion = (1, 0, 0, 0)
+        for b in rig.pose.bones: b.rotation_quaternion = (1, 0, 0, 0); b.location = (0, 0, 0)
     bpy.context.view_layer.update()
 
 

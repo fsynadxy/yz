@@ -12,7 +12,7 @@ export class Sim {
   }
   pull() { const P = this.phys; this.body.forEach((d, i) => { d.b.matrixWorld.decompose(_a, _q, _s); _q.multiply(d.i0); _a.sub(_b.copy(d.h).applyQuaternion(_q)); P.set(i, _q.x, -_q.z, _q.y, _q.w, _a.x, -_a.z, _a.y); }); }
   push() {                                                                       // local = rest(parent)^-1 * parent^-1 * bone * rest(bone)
-    const P = this.phys, O = P.qo, B = P.qB; for (let i = 0; i < this.list.length; i++) { const d = this.list[i], e = 4 * i, S = d.g < 0 ? B : O, k = 4 * (d.g < 0 ? d.a : d.g); _r.set(-S[k], -S[k + 2], S[k + 1], S[k + 3]); _q.set(O[e], O[e + 2], -O[e + 1], O[e + 3]); d.b.quaternion.copy(d.pre).multiply(_r).multiply(_q).multiply(d.post); }
+    const P = this.phys, O = P.qt, B = P.qB; for (let i = 0; i < this.list.length; i++) { const d = this.list[i], e = 4 * i, S = d.g < 0 ? B : O, k = 4 * (d.g < 0 ? d.a : d.g); _r.set(-S[k], -S[k + 2], S[k + 1], S[k + 3]); _q.set(O[e], O[e + 2], -O[e + 1], O[e + 3]); d.b.quaternion.copy(d.pre).multiply(_r).multiply(_q).multiply(d.post); }
   }
   gust() { const a = Math.random() < .5 ? 1 : -1; this.dir[0] = a * rand(2.4, 3.4); this.dir[1] = rand(.4, 1.6); this.dir[2] = rand(0, .7); this.puff = 0; }
   update(dt) {

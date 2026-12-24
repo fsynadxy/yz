@@ -1,6 +1,7 @@
 {
   "name": "yinxing-viewer",
   "private": true,
+  "type": "module",
   "description": "单文件网页预览的打包脚本：npm i && npm run build",
   "scripts": {
     "build": "node pack.mjs && node build.mjs"

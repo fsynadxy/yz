@@ -13,14 +13,15 @@ export class Physics {
     });
     this.gp = new Uint8Array(n); for (let i = 0; i < n; i++) this.gp[i] = Math.hypot(this.gap[3 * i], this.gap[3 * i + 1], this.gap[3 * i + 2]) > 1e-9 ? 1 : 0;
     if (D.support) D.support.forEach((s, i) => this.f.set(s, 3 * i));
+    const W = (D.side || []).map((e, i) => [i, ...e]).filter(e => e[1] >= 0); this.tw = new Int16Array(W.flat()); this.ts0 = F(W.length * 3); W.forEach(([, a, b], k) => { for (let c = 0; c < 3; c++) this.ts0[3 * k + c] = this.t0[3 * b + c] - this.t0[3 * a + c]; }); this.qt = F(4 * n);          // links of a cloth turn about their axis with the cloth
     // threads, already sorted into groups that share no particle
     const T = D.threads.flat(); this.nt = T.length; this.ti = new Int16Array(this.nt); this.tj = new Int16Array(this.nt); this.tl = F(this.nt); this.ts = F(this.nt); this.tc = F(this.nt); T.forEach(([i, j, s, c], k) => { this.ti[k] = i; this.tj[k] = j; this.ts[k] = s; this.tc[k] = c; this.tl[k] = Math.hypot(this.t0[3 * i] - this.t0[3 * j], this.t0[3 * i + 1] - this.t0[3 * j + 1], this.t0[3 * i + 2] - this.t0[3 * j + 2]); });
     // colliders: end points bound to bones (body bones first, then physics bones)
     const P = D.pts, C = D.caps, np = this.np = P.length, m = this.m = C.length; this.p0 = F(3 * np); this.pr = F(np); this.wi = new Int16Array(4 * np); this.ww = F(4 * np); for (const k of ['cA', 'cB', 'cP', 'cN', 'cD']) this[k] = F(3 * np); this.ca = new Int16Array(m); this.cb = new Int16Array(m); this.kind = C.map(c => c[2]);
-    P.forEach((q, i) => { this.p0.set(q.slice(0, 3), 3 * i); this.pr[i] = q[3]; const w = q[4]; let s = 0; for (let k = 1; k < w.length; k += 2) s += w[k]; for (let k = 0; k < w.length; k += 2) { const b = w[k]; this.wi[4 * i + k / 2] = bi[b] === undefined ? nb + ix[b] : bi[b]; this.ww[4 * i + k / 2] = w[k + 1] / s; } }); C.forEach((c, j) => { this.ca[j] = c[0]; this.cb[j] = c[1]; });
+    P.forEach((q, i) => { this.p0.set(q.slice(0, 3), 3 * i); this.pr[i] = q[3]; const w = q[4]; let s = 0; for (let k = 1; k < w.length; k += 2) s += w[k]; for (let k = 0; k < w.length; k += 2) { const b = w[k]; this.wi[4 * i + k / 2] = bi[b] === undefined ? nb + ix[b] : bi[b]; this.ww[4 * i + k / 2] = w[k + 1] / s; } }); this.cn0 = F(3 * m); this.sn = F(3 * m); this.sheet = new Uint8Array(m); C.forEach((c, j) => { this.ca[j] = c[0]; this.cb[j] = c[1]; if (c.length > 3) { this.sheet[j] = 1; this.cn0.set(c.slice(3, 6), 3 * j); } });
     // pairs of link and collider that may touch; nothing pushes in the modelled pose, a link that starts deep in a collider ignores it
     const L = [], S = [], off = this.off = new Int32Array(n + 1); this.box = F(6 * m); this.sph = F(4 * m); const c = this.c = F(12);
-    for (let i = 0; i < n; i++) { const kinds = B[i][9].split(' '); for (let j = 0; j < m; j++) if (kinds.includes(this.kind[j]) && this.sameSide(i, j)) { const a = 3 * this.ca[j], b = 3 * this.cb[j]; this.near(this.h0, 3 * i, this.t0, 3 * i, this.p0, a, this.p0, b); const need = this.pr[this.ca[j]] * (1 - c[1]) + this.pr[this.cb[j]] * c[1] + this.rad[i], sub = Math.max(need - c[2] + 8e-4, 0); if (sub < .55 * need) { L.push(j); S.push(sub); } } off[i + 1] = L.length; }
+    for (let i = 0; i < n; i++) { const kinds = B[i][9].split(' '); for (let j = 0; j < m; j++) if (kinds.includes(this.kind[j]) && this.sameSide(i, j)) { const a = 3 * this.ca[j], b = 3 * this.cb[j]; this.near(this.h0, 3 * i, this.t0, 3 * i, this.p0, a, this.p0, b); const need = this.pr[this.ca[j]] * (1 - c[1]) + this.pr[this.cb[j]] * c[1] + this.rad[i], v = this.cn0, d = this.sheet[j] && c[3] * v[3 * j] + c[4] * v[3 * j + 1] + c[5] * v[3 * j + 2] < 0 ? -c[2] : c[2], sub = Math.max(need - d + 8e-4, 0); if (sub < .55 * need) { L.push(j); S.push(sub); } } off[i + 1] = L.length; }
     this.pj = new Int16Array(L); this.ps = F(L.length); this.ps.set(S); this.act = new Int32Array(L.length); this.na = new Int16Array(n);
     this.first = []; for (let i = 0; i < n; i++) if (this.par[i] !== i - 1 || !i) this.first.push(i); this.first.push(n);           // start of every run of links
     this.qA = F(4 * nb); this.oA = F(3 * nb); this.qB = F(4 * nb); this.oB = F(3 * nb); this.qS = F(4 * nb); this.oS = F(3 * nb); for (let i = 0; i < nb; i++) this.qA[4 * i + 3] = this.qB[4 * i + 3] = 1;
@@ -45,6 +46,10 @@ export class Physics {
     for (let i = 0; i < np; i++) { let X = 0, Y = 0, Z = 0; for (let k = 4 * i; k < 4 * i + 4; k++) { const w = ww[k]; if (!w) continue; const b = wi[k], own = b >= nb, Q = own ? q : qb, O = own ? o : ob, e = own ? b - nb : b; rot(Q, 4 * e, p0, 3 * i, tmp, 0); X += w * (tmp[0] + O[3 * e]); Y += w * (tmp[1] + O[3 * e + 1]); Z += w * (tmp[2] + O[3 * e + 2]); } out[3 * i] = X; out[3 * i + 1] = Y; out[3 * i + 2] = Z; }
   }
 
+  outward() {                                                                    // outward direction of the surface pieces, turned with the first bone of their first point
+    const {m, nb, wi, ca, cn0, sn, sheet, q, qB} = this; for (let j = 0; j < m; j++) if (sheet[j]) { const b = wi[4 * ca[j]]; if (b < nb) rot(qB, 4 * b, cn0, 3 * j, sn, 3 * j); else rot(q, 4 * (b - nb), cn0, 3 * j, sn, 3 * j); }
+  }
+
   near(H, h, X, x, A, a, B, b) {                                                 // closest points of two segments -> c: s, u, distance, difference, point on the collider axis
     const c = this.c, d1x = X[x] - H[h], d1y = X[x + 1] - H[h + 1], d1z = X[x + 2] - H[h + 2], d2x = B[b] - A[a], d2y = B[b + 1] - A[a + 1], d2z = B[b + 2] - A[a + 2], rx = H[h] - A[a], ry = H[h + 1] - A[a + 1], rz = H[h + 2] - A[a + 2];
     const aa = d1x * d1x + d1y * d1y + d1z * d1z + 1e-12, e = d2x * d2x + d2y * d2y + d2z * d2z + 1e-12, f = d2x * rx + d2y * ry + d2z * rz, cc = d1x * rx + d1y * ry + d1z * rz, bb = d1x * d2x + d1y * d2y + d1z * d2z, den = aa * e - bb * bb;
@@ -53,8 +58,8 @@ export class Physics {
   }
 
   broad(steps) {                                                                      // pairs that can touch within the next frame: boxes of whole chains first, then of links
-    const {m, box, cA, cB, ca, cb, pr, par, x, aH, h0, rad, off, pj, act, na, first, fresh, p, sph} = this;
-    for (let j = 0; j < m; j++) { const a = 3 * ca[j], b = 3 * cb[j], r = Math.max(pr[ca[j]], pr[cb[j]]); for (let k = 0; k < 3; k++) { box[6 * j + k] = Math.min(cA[a + k], cA[b + k], cB[a + k], cB[b + k]) - r; box[6 * j + 3 + k] = Math.max(cA[a + k], cA[b + k], cB[a + k], cB[b + k]) + r; sph[4 * j + k] = (box[6 * j + k] + box[6 * j + 3 + k]) / 2; } const u = box[6 * j + 3] - box[6 * j] - 2 * r, v = box[6 * j + 4] - box[6 * j + 1] - 2 * r, w = box[6 * j + 5] - box[6 * j + 2] - 2 * r; sph[4 * j + 3] = Math.sqrt(u * u + v * v + w * w) / 2 + r; }
+    const {m, box, cA, cB, ca, cb, pr, par, x, aH, h0, rad, off, pj, act, na, first, fresh, p, sph, sn} = this;
+    for (let j = 0; j < m; j++) { const a = 3 * ca[j], b = 3 * cb[j], r = Math.max(pr[ca[j]], pr[cb[j]]); for (let k = 0; k < 3; k++) { const q = -.06 * sn[3 * j + k]; box[6 * j + k] = Math.min(cA[a + k], cA[b + k], cB[a + k], cB[b + k]) - r + Math.min(q, 0); box[6 * j + 3 + k] = Math.max(cA[a + k], cA[b + k], cB[a + k], cB[b + k]) + r + Math.max(q, 0); sph[4 * j + k] = (box[6 * j + k] + box[6 * j + 3 + k]) / 2; } const u = box[6 * j + 3] - box[6 * j] - 2 * r, v = box[6 * j + 4] - box[6 * j + 1] - 2 * r, w = box[6 * j + 5] - box[6 * j + 2] - 2 * r; sph[4 * j + 3] = Math.sqrt(u * u + v * v + w * w) / 2 + r; }
     for (let c = 0; c + 1 < first.length; c++) {
       const i0 = first[c], i1 = first[c + 1]; let x0 = 1e9, y0 = 1e9, z0 = 1e9, x1 = -1e9, y1 = -1e9, z1 = -1e9;
       for (let i = i0; i < i1; i++) { const e = 3 * i, g = par[i], H = g < 0 ? (fresh ? h0 : aH) : x, h = g < 0 ? e : 3 * g, w = rad[i] + (reach[i] = .015 + 2 * steps * Math.max(Math.abs(x[e] - p[e]), Math.abs(x[e + 1] - p[e + 1]), Math.abs(x[e + 2] - p[e + 2]), g < 0 ? 0 : Math.max(Math.abs(x[h] - p[h]), Math.abs(x[h + 1] - p[h + 1]), Math.abs(x[h + 2] - p[h + 2])))); x0 = Math.min(x0, H[h] - w, x[e] - w); x1 = Math.max(x1, H[h] + w, x[e] + w); y0 = Math.min(y0, H[h + 1] - w, x[e + 1] - w); y1 = Math.max(y1, H[h + 1] + w, x[e + 1] + w); z0 = Math.min(z0, H[h + 2] - w, x[e + 2] - w); z1 = Math.max(z1, H[h + 2] + w, x[e + 2] + w); na[i] = 0; }
@@ -67,7 +72,7 @@ export class Physics {
   }
 
   step(s) {
-    const {n, h, it, x, p, v, q, o, par, anc, h0, t0, dir, gap, len, kb, fric, drag, wind, mu, cl, sl, rad, f, aH, phase, qA, qB, oA, oB, qS, oS, nb, c, np, cA, cB, cP, cN, cD, ca, cb, pr, off, act, na, pj, ps, gust, windk, gp} = this;
+    const {n, h, it, x, p, v, q, o, par, anc, h0, t0, dir, gap, len, kb, fric, drag, wind, mu, cl, sl, rad, f, aH, phase, qA, qB, oA, oB, qS, oS, nb, c, np, cA, cB, cP, cN, cD, ca, cb, pr, off, act, na, pj, ps, gust, windk, gp, sheet, sn} = this;
     for (let b = 0; b < nb; b++) {                                               // body between the last two poses
       const e = 4 * b, g = 3 * b, sg = qA[e] * qB[e] + qA[e + 1] * qB[e + 1] + qA[e + 2] * qB[e + 2] + qA[e + 3] * qB[e + 3] < 0 ? -1 : 1, r = 1 - s; let l = 0; for (let k = 0; k < 4; k++) { const w = qA[e + k] * r + sg * qB[e + k] * s; qS[e + k] = w; l += w * w; } l = 1 / Math.sqrt(l); for (let k = 0; k < 4; k++) qS[e + k] *= l; for (let k = 0; k < 3; k++) oS[g + k] = oA[g + k] * r + oB[g + k] * s;
     }
@@ -90,12 +95,14 @@ export class Physics {
       }
       for (let k = 0; k < this.nt; k++) { const a = 3 * this.ti[k], b = 3 * this.tj[k], dx = x[a] - x[b], dy = x[a + 1] - x[b + 1], dz = x[a + 2] - x[b + 2], l = Math.sqrt(dx * dx + dy * dy + dz * dz), e = l - this.tl[k], w = (e > 0 ? this.ts[k] : this.tc[k]) * e / (l > 1e-9 ? l : 1e-9) * .5; x[a] -= dx * w; x[a + 1] -= dy * w; x[a + 2] -= dz * w; x[b] += dx * w; x[b + 1] += dy * w; x[b + 2] += dz * w; }
       for (let i = 0; i < n; i++) {                                              // contact: the deepest collider of every link, then the floor
-        const j = 3 * i, g = 3 * par[i], root = g < 0, H = root ? aH : x, hh = root ? j : g; let best = 0, bs = 0, bu = 0, bd = 0, bj = -1, nx = 0, ny = 0, nz = 0;
-        for (let k = off[i], e = k + na[i]; k < e; k++) { const l = act[k], m = pj[l], A = ca[m], B = cb[m]; this.near(H, hh, x, j, cN, 3 * A, cN, 3 * B); const dep = pr[A] * (1 - c[1]) + pr[B] * c[1] + rad[i] - ps[l] - c[2]; if (dep > best) { best = dep; bj = m; bs = c[0]; bu = c[1]; bd = c[2]; nx = c[3]; ny = c[4]; nz = c[5]; } }
+        const j = 3 * i, g = 3 * par[i], root = g < 0, H = root ? aH : x, hh = root ? j : g; let best = 0, bs = 0, bu = 0, bd = 0, bj = -1, nx = 0, ny = 0, nz = 0, sd = .07, sj = -1, sin = false, su = 0, ss = 0, sl_ = 0;
+        for (let k = off[i], e = k + na[i]; k < e; k++) { const l = act[k], m = pj[l], A = ca[m], B = cb[m]; this.near(H, hh, x, j, cN, 3 * A, cN, 3 * B); const dep = pr[A] * (1 - c[1]) + pr[B] * c[1] + rad[i] - ps[l] - c[2]; if (sheet[m]) { const sid = c[3] * sn[3 * m] + c[4] * sn[3 * m + 1] + c[5] * sn[3 * m + 2], inside = sid < 0; if (c[2] < sd) { sd = c[2]; const e = pr[A] + .02; sin = inside && sd * sd - sid * sid < e * e; if (sin) { sj = m; ss = c[0]; su = c[1]; sl_ = l; } } if (inside) continue; } if (dep > best) { best = dep; bj = m; bs = c[0]; bu = c[1]; bd = c[2]; nx = c[3]; ny = c[4]; nz = c[5]; } }
+        if (sin) { bj = sj; bs = ss; bu = su; bd = 1; nx = sn[3 * sj]; ny = sn[3 * sj + 1]; nz = sn[3 * sj + 2]; best = sd + pr[ca[sj]] * (1 - su) + pr[cb[sj]] * su + rad[i] - ps[sl_]; }          // behind the nearest surface piece: inside of the figure
         if (bj >= 0 && (!root || bs > .12)) {
           const l = 1 / Math.max(bd, 1e-6), bx = bs, bh = root ? 0 : 1 - bs, w = Math.max(bx * bx + bh * bh, .02), lam = Math.min(best, .02) / w, A = 3 * ca[bj], B = 3 * cb[bj]; nx *= l; ny *= l; nz *= l;
           let rx = bx * (x[j] - p[j]), ry = bx * (x[j + 1] - p[j + 1]), rz = bx * (x[j + 2] - p[j + 2]); if (!root) { rx += bh * (x[g] - p[g]); ry += bh * (x[g + 1] - p[g + 1]); rz += bh * (x[g + 2] - p[g + 2]); } const z = bx + bh, iu = 1 - bu; rx -= (cD[A] * iu + cD[B] * bu) * z; ry -= (cD[A + 1] * iu + cD[B + 1] * bu) * z; rz -= (cD[A + 2] * iu + cD[B + 2] * bu) * z;
           const rn = rx * nx + ry * ny + rz * nz; rx -= rn * nx; ry -= rn * ny; rz -= rn * nz; const lt = Math.sqrt(rx * rx + ry * ry + rz * rz), fr = Math.min(1, mu[i] * best / Math.max(lt, 1e-9)) / w, mx = nx * lam - rx * fr, my = ny * lam - ry * fr, mz = nz * lam - rz * fr; x[j] += mx * bx; x[j + 1] += my * bx; x[j + 2] += mz * bx; if (!root) { x[g] += mx * bh; x[g + 1] += my * bh; x[g + 2] += mz * bh; }
+          if (sin) for (let a = 0; a < 3; a++) { const e = lam * (a ? a > 1 ? nz : ny : nx); p[j + a] += e * bx; if (!root) p[g + a] += e * bh; }          // getting out of the body gives no speed
         }
         if (x[j + 2] < .012) { x[j + 2] = .012; x[j] -= (x[j] - p[j]) * .25; x[j + 1] -= (x[j + 1] - p[j + 1]) * .25; }
       }
@@ -109,7 +116,7 @@ export class Physics {
   }
 
   advance(steps) {                                                               // the body goes from its last pose to the new one in so many substeps
-    this.points(this.qB, this.oB, this.cB); this.broad(steps); for (let i = 1; i <= steps; i++) { this.t += this.h; this.step(i / steps); } this.cA.set(this.cB); this.qA.set(this.qB); this.oA.set(this.oB);
+    this.points(this.qB, this.oB, this.cB); this.outward(); this.broad(steps); for (let i = 1; i <= steps; i++) { this.t += this.h; this.step(i / steps); } this.cA.set(this.cB); this.qA.set(this.qB); this.oA.set(this.oB);
   }
 
   update(dt) {                                                                   // any frame rate; after a pause only the last tenth of a second is made up for
@@ -120,6 +127,12 @@ export class Physics {
   out(a) {                                                                       // orientation for drawing, between the last two substeps; hangs exactly on the present pose of the body
     const {n, par, anc, x, p, xo, dir, q, qo, qB, gp} = this; if (a >= 1) xo.set(x); else for (let j = 0; j < 3 * n; j++) xo[j] = p[j] + (x[j] - p[j]) * a;
     for (let i = 0; i < n; i++) { const g = par[i], j = 3 * i; if (g < 0) { mulrel(q, 4 * i, this.qS, qB, 4 * anc[i], qo, 4 * i); continue; } if (gp[i] || a >= 1) { mulrel2(q, 4 * i, q, qo, 4 * g, qo, 4 * i); continue; } rot(qo, 4 * g, dir, j, tmp, 0); turn(tmp[0], tmp[1], tmp[2], xo[j] - xo[3 * g], xo[j + 1] - xo[3 * g + 1], xo[j + 2] - xo[3 * g + 2], qo, 4 * g, qo, 4 * i); }
+    const {tw, ts0, qt} = this; qt.set(qo);
+    for (let k = 0; k < tw.length / 3; k++) {
+      const i = tw[3 * k], a = 3 * tw[3 * k + 1], b = 3 * tw[3 * k + 2]; rot(qo, 4 * i, dir, 3 * i, tmp, 0); const nx = tmp[0], ny = tmp[1], nz = tmp[2]; rot(qo, 4 * i, ts0, 3 * k, tmp, 0); let sx = xo[b] - xo[a], sy = xo[b + 1] - xo[a + 1], sz = xo[b + 2] - xo[a + 2], u = sx * nx + sy * ny + sz * nz; sx -= u * nx; sy -= u * ny; sz -= u * nz;
+      let tx = tmp[0], ty = tmp[1], tz = tmp[2]; u = tx * nx + ty * ny + tz * nz; tx -= u * nx; ty -= u * ny; tz -= u * nz; const L = Math.hypot(ts0[3 * k], ts0[3 * k + 1], ts0[3 * k + 2]), m = Math.min(Math.sqrt(sx * sx + sy * sy + sz * sz), Math.sqrt(tx * tx + ty * ty + tz * tz)), cr = (ty * sz - tz * sy) * nx + (tz * sx - tx * sz) * ny + (tx * sy - ty * sx) * nz;
+      const h = Math.atan2(cr, tx * sx + ty * sy + tz * sz) * clamp(m / (.25 * L) - .4) / 2, w = Math.sin(h); mul(nx * w, ny * w, nz * w, Math.cos(h), qo, 4 * i, qt, 4 * i);
+    }
   }
 }
 
