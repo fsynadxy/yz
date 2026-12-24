@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
-"""银星 - four test clips for the rig: 待机 idle, 挥手 wave, 行礼 bow, 说话 talk.  Rotations are written in model axes (degrees):
-x nods forward, y tilts (her left up), z turns to her left.  Hair and cloth chains are simulated (yx_spring) and baked into the clips; an engine with
-spring bones of its own simply overrides these tracks."""
+"""银星 - five test clips for the rig: 待机 idle, 挥手 wave, 行礼 bow, 说话 talk, 转身 turn around.  Rotations are written in model axes (degrees):
+x nods forward, y tilts (her left up), z turns to her left; "@hips" is a shift of the whole figure in metres.  Hair and cloth are simulated
+(yx_physics) and baked into the clips; an engine with physics of its own simply overrides these tracks."""
 import sys, os
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from yx_common import *
@@ -60,19 +60,45 @@ def talk(t):
     return add(breath(t, 3.0), fingers("left", .7, .35 + .3 * l), fingers("right", .7, .35 + .3 * r), {"leftUpperArm": (-9 * l, -5 * l, 0), "leftLowerArm": (-46 * l + 4 * w(t, 1.5) * l, 0, -14 * l), "leftHand": (0, -10 * l + 6 * w(t, 1.5, .2) * l, 0), "rightUpperArm": (-9 * r, 5 * r, 0), "rightLowerArm": (-46 * r + 4 * w(t, 1.5) * r, 0, 14 * r), "rightHand": (0, 10 * r - 6 * w(t, 1.5, .2) * r, 0), "chest": (0, 0, 2.5 * w(t, 6)), "head": (2.4 * w(t, 2) + 1.0 * w(t, 1.2), 3 * w(t, 6, .1), 5 * w(t, 6, .2))})
 
 
-CLIPS = (("待机", idle, 8.0), ("挥手", wave, 3.6), ("行礼", bow, 4.2), ("说话", talk, 6.0))
+STEPS = ((0, 0, 0), (90, 0, 45), (90, 180, 135), (270, 180, 225), (270, 360, 315), (360, 360, 360))      # yaw of left foot, right foot, hips after every step
+T0, DT = .40, .48
 
 
-def spring(rig, M, f, n):
-    """Second lap of the loop with the spring simulation, keyed every third frame."""
-    import json, yx_spring; B = rig.data.bones; S = yx_spring.Springs(json.load(open(HERE + "/data/springs.json")), {b.name: (np.array(b.head_local), np.array(b.tail_local)) for b in B}); hum = [b for b in B if not b["yx_spring"]]; H = {b.name: np.array(b.head_local) for b in hum}; T = n / FPS; last = {}; R = {k: np.array(m) for k, m in M.items()}
-    def pose(t):
-        v = f(t); D = {}
-        for b in hum:                                                          # parents come first in the list of bones
-            r = np.array(Euler([np.radians(float(x)) for x in v.get(b.name, (0, 0, 0))], "XYZ").to_matrix()); p = D.get(b.parent.name) if b.parent else (np.eye(3), np.zeros(3)); h = p[0] @ H[b.name] + p[1]; q = p[0] @ r; D[b.name] = (q, h - q @ H[b.name])
+def turn_round(t):
+    """Once around on the spot to her left: five small steps, the planted foot keeps its place on the ground."""
+    from scipy.interpolate import PchipInterpolator as Pc
+    k = np.clip((t - T0) / DT, 0, 5); S = np.array(STEPS, float); psi = float(Pc(np.arange(6), S[:, 2])(k)); b = bump(t, .15, .7, 2.4, 3.4); i = min(int(k), 4); f = k - i; e = float(smoothstep(.12, .88, f)); up = np.sin(np.pi * np.clip((f - .06) / .88, 0, 1)) if 0 < k < 5 else 0
+    Rz = lambda a: np.array(Matrix.Rotation(np.radians(a), 3, "Z")); out = {}
+    for s, sx, c in (("left", 1, 0), ("right", -1, 1)):
+        a, z = S[i, c], S[i + 1, c]; phi = a + (z - a) * e; lift = up if z != a else 0; J, A = np.array([.070 * sx, 0, 0]), np.array([.031 * sx, -.003, 0]); want = (1 - e) * Rz(a) @ A + e * Rz(z) @ A; got = Rz(psi) @ J + Rz(phi) @ (A - J); d = Rz(-psi) @ (want - got); w_ = Vector((-d[1], d[0], 0)) / -.807; tilt = np.array(Quaternion(w_.normalized(), w_.length).to_matrix()) if w_.length > 1e-6 else np.eye(3)
+        out[s + "UpperLeg"] = tilt @ Rz(phi - psi) @ np.array(Euler([np.radians(-17 * lift), 0, 0]).to_matrix()); out[s + "LowerLeg"] = (34 * lift, 0, 0); out[s + "Foot"] = (6 * lift, 0, 0)
+    lead = bump(t, .10, .55, 1.2, 2.3); o = add(breath(t, 5.4), fingers("left", .75, .5), fingers("right", .75, .5), {"spine": (0, 0, 5 * lead), "chest": (-2 * b, 0, 6 * lead), "neck": (0, 0, 8 * lead), "head": (2 * b, -3 * b, 14 * lead), "leftUpperArm": (0, -15 * b, 0), "rightUpperArm": (0, 15 * b, 0), "leftLowerArm": (-12 * b, 0, 0), "rightLowerArm": (-12 * b, 0, 0), "leftHand": (0, 8 * b, 0), "rightHand": (0, -8 * b, 0)})
+    o.update(out); o["hips"] = (0, 0, psi); o["@hips"] = (0, 0, -.006 * b - .004 * up); return o
+
+
+CLIPS = (("待机", idle, 8.0), ("挥手", wave, 3.6), ("行礼", bow, 4.2), ("说话", talk, 6.0), ("转身", turn_round, 5.4))
+
+
+def rotm(v):
+    """Rotation in model axes from degrees, or a matrix that is passed on."""
+    return v if isinstance(v, np.ndarray) else np.array(Euler([np.radians(float(x)) for x in v], "XYZ").to_matrix())
+
+
+class Body:
+    """Rigid motion x -> R x + o of the body bones for a pose of a clip."""
+    def __init__(self, rig): self.b = [(b.name, b.parent.name if b.parent else None, np.array(b.head_local)) for b in rig.data.bones if not b["yx_spring"]]
+
+    def __call__(self, v):
+        D = {}
+        for k, p, h in self.b: P = D[p] if p else (np.eye(3), np.asarray(v.get("@hips", (0, 0, 0)), float)); q = P[0] @ rotm(v.get(k, (0, 0, 0))); D[k] = (q, P[0] @ h + P[1] - q @ h)
         return D
-    for i in range(-n, n + 1):
-        for s in range(2): S.step(pose(((i - .5 * (1 - s)) / FPS) % T if i < n or s == 0 else T), (i - .5 * (1 - s)) / FPS % T, T)
+
+
+def physics(rig, M, f, n):
+    """Second lap of the clip with the simulation at 120 Hz, keyed every third frame."""
+    import json, yx_physics; S = yx_physics.Physics(json.load(open(HERE + "/data/physics.json"))); B = Body(rig); T = n / FPS; last = {}; R = {k: np.array(m) for k, m in M.items()}; S.reset(B(f(0.0)))
+    for i in range(1 - n, n + 1):
+        for s in (.5, 1): t = (i - 1 + s) / FPS; S.advance(B(f(T if i == n and s == 1 else t % T)), 2, (t - .5 / FPS) % T, T=T)
         if i >= 0 and i % 3 == 0:
             for k, L in S.local().items():
                 q = Matrix((R[k].T @ L @ R[k]).tolist()).to_quaternion(); b = rig.pose.bones[k]
@@ -80,24 +106,26 @@ def spring(rig, M, f, n):
                 last[k] = q.copy(); b.rotation_quaternion = q; b.keyframe_insert("rotation_quaternion", frame=i + 1, group=k)
 
 
-def run():
+def run(only=None):
     rig = bpy.data.objects["YX_Rig"]
     for a in list(bpy.data.actions): bpy.data.actions.remove(a)
     ad = rig.animation_data_create(); M = {b.name: b.matrix_local.to_3x3() for b in rig.data.bones}
-    ks = sorted({k for _, f, T in CLIPS for i in range(int(T * 2) + 1) for k in f(i / 2)})          # every clip keys the same bones: nothing of the previous clip is left over
+    ks = sorted({k for _, f, T in CLIPS for i in range(int(T * 2) + 1) for k in f(i / 2) if k[0] != "@"})          # every clip keys the same bones: nothing of the previous clip is left over
     for name, f, T in CLIPS:
+        if only and name not in only: continue
         A = bpy.data.actions.new(name); A.use_fake_user = True; ad.action = A; n = int(round(T * FPS)); step = 3; last = {}
         for i in range(0, n + 1, step):
             v = f(i / FPS)
             for k in ks:
-                b = rig.pose.bones[k]; q = (M[k].inverted() @ Euler([np.radians(float(x)) for x in v.get(k, (0, 0, 0))], "XYZ").to_matrix() @ M[k]).to_quaternion()
+                b = rig.pose.bones[k]; q = (M[k].inverted() @ Matrix(rotm(v.get(k, (0, 0, 0))).tolist()) @ M[k]).to_quaternion()
                 if k in last and last[k].dot(q) < 0: q.negate()
                 last[k] = q.copy(); b.rotation_quaternion = q; b.keyframe_insert("rotation_quaternion", frame=i + 1, group=k)
-        spring(rig, M, f, n)
+            b = rig.pose.bones["hips"]; b.location = M["hips"].inverted() @ Vector(v.get("@hips", (0, 0, 0))); b.keyframe_insert("location", frame=i + 1, group="hips")
+        physics(rig, M, f, n)
         A.use_cyclic = True; A.use_frame_range = True; A.frame_start, A.frame_end = 1, n + 1
     ad.action = None
-    for b in rig.pose.bones: b.rotation_quaternion = (1, 0, 0, 0)
+    for b in rig.pose.bones: b.rotation_quaternion = (1, 0, 0, 0); b.location = (0, 0, 0)
     bpy.context.scene.render.fps = FPS; print("clips", [(a.name, a.frame_range[:]) for a in bpy.data.actions])
 
 
-if __name__ == "__main__": run()
+if __name__ == "__main__": run(sys.argv[1].split(",") if len(sys.argv) > 1 else None)

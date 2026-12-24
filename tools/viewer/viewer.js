@@ -14,7 +14,7 @@ Object.assign(controls, {enableDamping: true, dampingFactor: .08, minDistance: .
 // ------------------------------------------------------------------ garments, in the order in which they are put on
 const PARTS = [['Body', '底模'], ['Bodice', '衣身'], ['Skirt', '短裙与衬裙'], ['Belt', '双腰带与蝴蝶结'], ['Collar', '翻领与胸饰'], ['Sleeve', '宽袖'], ['Train', '外摆与垂片'], ['Boots', '中筒靴'], ['Choker', '颈带与十字'], ['Hair', '头发'], ['HairAcc', '发饰']];
 const GROUP = {Head: 'Body', Face: 'Body', Body: 'Body', Hair_Front: 'Hair', Hair_Back: 'Hair'};
-const worn = Object.fromEntries(PARTS.map(p => [p[0], true])); let solo = null, mode = 'color', lines = true; const meshes = [];
+const worn = Object.fromEntries(PARTS.map(p => [p[0], true])); let hair = () => {}, solo = null, mode = 'color', lines = true; const meshes = [];
 
 // ------------------------------------------------------------------ views: azimuth (0 = front, 90 = her left side), target height, framed height
 const VIEWS = {three: [28, .87, 1.86], front: [0, .87, 1.86], left: [90, .87, 1.86], back: [180, .87, 1.86], right: [-90, .87, 1.86], bust: [18, 1.30, .92], face: [0, 1.545, .40]};
@@ -68,7 +68,7 @@ function update() {
   $$('#list [data-part]').forEach(b => { const k = b.dataset.part, on = solo ? solo === k : worn[k]; b.setAttribute('aria-pressed', on); }); $$('#list [data-solo]').forEach(b => b.setAttribute('aria-pressed', solo === b.dataset.solo));
   let n = 0; while (n < PARTS.length && worn[PARTS[n][0]]) n++; const step = PARTS.slice(n).every(p => !worn[p[0]]) ? n - 1 : null; if (step !== null) $('#step').value = step;
   $('#steptext').textContent = solo ? '单独查看：' + PARTS.find(p => p[0] === solo)[1] : all ? '全部穿上' : step === 0 ? '底模，只有普通内衣' : step !== null ? '穿到：' + PARTS[step][1] : '已取下 ' + PARTS.filter(p => !worn[p[0]]).length + ' 件';
-  $$('[data-mode]').forEach(b => b.setAttribute('aria-pressed', b.dataset.mode === mode));
+  $$('[data-mode]').forEach(b => b.setAttribute('aria-pressed', b.dataset.mode === mode)); hair();
 }
 $('#list').innerHTML = PARTS.map(([k, n], i) => `<li><button data-part="${k}" ${i ? '' : 'disabled'}><span>${n}</span></button><button data-solo="${k}" aria-label="单独查看${n}">单看</button></li>`).join('');
 $('#list').onclick = e => {
@@ -90,7 +90,14 @@ $('#acts').innerHTML = ACTS.map(([k, n]) => `<button data-act="${k}">${n}</butto
 $$('[data-act]').forEach(b => b.onclick = () => life && life.play(b.dataset.act)); $$('[data-mood]').forEach(b => b.onclick = () => { if (life) { life.mood = b.dataset.mood; press('[data-mood]', 'mood', life.mood); } });
 $('#power').oninput = e => { if (life) life.power = +e.target.value; };
 $$('[data-tab]').forEach(b => b.onclick = () => { $$('[data-tab]').forEach(q => q.setAttribute('aria-selected', q === b)); $$('[data-pane]').forEach(q => { q.hidden = q.dataset.pane !== b.dataset.tab; }); });
-fit(); go("three", true); window.cam = camera;
+// ---- physics: wind, gravity, pulling at hair and cloth
+$('#windk').oninput = e => { if (life) life.sim.level = +e.target.value; }; $('#gravk').oninput = e => { if (life) life.sim.phys.grav = +e.target.value; }; $('#puff').onclick = () => { if (life) life.sim.gust(); };
+const hold = {id: -1}, xy = e => { const r = renderer.domElement.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top, r.width, r.height]; }, seek = e => { const [x, y, w, h] = xy(e); return life && life.on.tug && life.on.sway ? life.sim.pick(x, y, camera, w, h, e.pointerType === 'touch' ? 26 : 16) : -1; };
+stage.addEventListener('pointerdown', e => { if (hold.id >= 0 || !e.isPrimary || e.button) return; const i = seek(e); if (i < 0) return; hold.id = e.pointerId; controls.enabled = false; life.sim.grab(i, camera); stage.setPointerCapture(e.pointerId); stage.style.cursor = 'grabbing'; e.stopPropagation(); }, true);
+stage.addEventListener('pointermove', e => { if (hold.id === e.pointerId) { const [x, y, w, h] = xy(e); life.sim.drag(x, y, camera, w, h); } else if (e.pointerType === 'mouse' && !e.buttons) stage.style.cursor = seek(e) < 0 ? '' : 'grab'; });
+for (const k of ['pointerup', 'pointercancel', 'lostpointercapture']) stage.addEventListener(k, e => { if (hold.id !== e.pointerId) return; hold.id = -1; life.sim.grab(-1); controls.enabled = true; stage.style.cursor = ''; });
+const KIND = {hair: 'Hair', acc: 'HairAcc', skirt: 'Skirt', train: 'Train', streamer: 'Train', bow: 'Belt', sleeve: 'Sleeve', choker: 'Choker'}; hair = () => { if (life) { const P = life.sim.phys; P.bare = P.names.map(n => { const k = KIND[n.split('_')[0]]; return !(solo ? solo === k : worn[k]) || /fringe|side|ahoge/.test(n); }); } };          // what is taken off cannot be pulled
+fit(); go("three", true); window.cam = camera; window.ctl = controls;
 
 // ------------------------------------------------------------------ model
 window.createImageBitmap = undefined;                                              // textures through <img>: also works where a page may not fetch() blob URLs
@@ -107,8 +114,8 @@ new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).parse(buf.buffer, '', g => {
     if (s) { r.open = new THREE.TextureLoader().load(s); r.open.flipY = false; r.open.colorSpace = THREE.SRGBColorSpace; r.open.anisotropy = 8; }
     meshes.push(r);
   }
-  scene.add(g.scene); life = window.life = new Life(g, JSON.parse($('#springs').textContent), M.filter(o => o.morphTargetDictionary)); life.skeleton(scene); life.onchange = () => press('[data-act]', 'act', life.name);
-  for (const k of ['blink', 'gaze', 'sway']) toggle('#' + k, true, v => { life.on[k] = v; }); toggle('#bones', false, v => { life.lines.visible = life.dots.visible = v; });
+  const TABLE = JSON.parse($('#physics').textContent); scene.add(g.scene); life = window.life = new Life(g, TABLE, M.filter(o => o.morphTargetDictionary)); life.skeleton(scene, TABLE.rest); hair(); life.onchange = () => press('[data-act]', 'act', life.name);
+  for (const k of ['blink', 'gaze', 'sway', 'tug']) toggle('#' + k, true, v => { life.on[k] = v; }); toggle('#bones', false, v => life.show(v));
   press('[data-mood]', 'mood', ''); life.play(matchMedia('(prefers-reduced-motion: reduce)').matches ? '' : '待机'); update(); $('#load').remove(); window.ready = true;
 }, e => { $('#load').textContent = '模型没有载入：' + (e.message || e); });
 

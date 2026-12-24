@@ -73,41 +73,140 @@ def resample(P, k):
     d = np.r_[0, np.cumsum(np.linalg.norm(np.diff(P, axis=0), axis=1))]; s = np.linspace(0, d[-1], k + 1); return np.stack([np.interp(s, d, P[:, j]) for j in range(3)], 1)
 
 
+def strands(name):
+    """Centre line of every strand of a hair mesh: ring centres (r, 3), strand of every ring, ring of every vertex."""
+    me = obj(name).data; V = get_co(me); g = lambda n: (lambda a: (me.attributes[n].data.foreach_get("value", a), a)[1])(np.empty(len(V), np.int32)); st, rg = g("STRAND"), g("RING"); n = rg.max() + 1; c = np.zeros((n, 3)); np.add.at(c, rg, V); c /= np.maximum(np.bincount(rg, minlength=n), 1)[:, None]; s = np.zeros(n, int); s[rg] = st; return c, s, rg
+
+
+def at_heights(names, zs):
+    """Strands sampled at given heights: positions (s, z, 3), lowest and highest point."""
+    X, lo, hi = [], [], []
+    for n in names:
+        c, s, _ = strands(n)
+        for k in np.unique(s): q = c[s == k]; o = np.argsort(q[:, 2]); X.append(np.stack([np.interp(zs, q[o, 2], q[o, a]) for a in range(3)], 1)); lo.append(q[:, 2].min()); hi.append(q[:, 2].max())
+    return np.array(X), np.array(lo), np.array(hi)
+
+
+FRONT, BACK = 3, 5                                                               # bundles of the front locks per side, chains of the back hair per side
+SKIRT = 14
+CUT = {}                                                                         # columns of the skirt pattern that carry a rib
+TRAIN_U = (.02, .20, .40, .67, .85, .985)
+
+
 def chains():
-    C = {}; S = dict(np.load(WORK + "/dress_surf.npz")); co = lambda n: get_co(obj(n).data); mir = np.array([-1, 1, 1.0])
+    C = {}; S = dict(np.load(WORK + "/dress_surf.npz")); co = lambda n: get_co(obj(n).data); mir = np.array([-1, 1, 1.0]); links = []
     # ---- hair
-    fr = co("YX_Hair_L01_Fringe"); sf = co("YX_Hair_L02_SideFringe"); lk = co("YX_Hair_L03_FrontLocks")
+    fr = co("YX_Hair_L01_Fringe"); sf = co("YX_Hair_L02_SideFringe")
     for k, x in (("C", 0), ("L", .040), ("R", -.040)): C["hair_fringe" + k] = ("head", by_height(fr[np.abs(fr[:, 0] - x) < .016], (1.625, 1.580, 1.530), .008))
     m = np.abs(sf) * [1, 0, 0] + sf * [0, 1, 1]; q = by_height(m[(m[:, 0] > .055)], (1.620, 1.575, 1.530, 1.485), .010); C["hair_sideL"], C["hair_sideR"] = ("head", q), ("head", q * mir)
-    m = np.abs(lk) * [1, 0, 0] + lk * [0, 1, 1]; q = by_height(m, (1.500, 1.410, 1.320, 1.230, 1.150, 1.095), .012); C["hair_frontL"], C["hair_frontR"] = ("head", q), ("head", q * mir)
-    G = json.load(open(HERE + "/data/hair_guides.json")); G = [np.array(g) for k in ("L04", "L05") for g in G[k]]; zs = np.array([1.500, 1.350, 1.190, 1.030, .870, .710, .560]); X = []
-    for g in G:
-        o = np.argsort(g[:, 2])
-        if g[:, 2].min() < .75 and g[:, 2].max() > 1.5: X.append(np.stack([np.interp(zs, g[o, 2], g[o, j]) for j in range(3)], 1))
-    X = np.array(X); X = np.concatenate([X, X * mir]); a = X[:, 4, 0]
-    for k, lo, hi in (("C", -.045, .045), ("1", .045, .125), ("2", .125, .225), ("3", .225, .320), ("4", .320, .60)):
-        p = X[(a > lo) & (a < hi)].mean(0)
-        if k == "C": p[:, 0] = 0; C["hair_backC"] = ("head", p)
-        else: C["hair_backL" + k], C["hair_backR" + k] = ("head", p), ("head", p * mir)
+    zs = np.linspace(1.500, 1.08, 85); X, lo, hi = at_heights(["YX_Hair_L03_FrontLocks"], zs)
+    for S_, sx in (("L", 1), ("R", -1)):
+        i = np.flatnonzero((X[:, 40, 0] * sx > 0) & (lo < 1.23)); i = i[np.argsort(np.abs(X[i][:, [30, 45, 60], 0]).mean(1))]
+        for n, g in enumerate(np.array_split(i, FRONT)):
+            z1 = lo[g].mean() + .012; P = X[g].mean(0); C[f"hair_front{S_}{n + 1}"] = ("head", resample(P[zs >= z1], 8))
+            if n: links.append((f"hair_front{S_}{n}", f"hair_front{S_}{n + 1}", 1.0))
+    zs = np.linspace(1.500, .50, 101); X, lo, hi = at_heights(["YX_Hair_L04_BackInner", "YX_Hair_L04_BackMantle", "YX_Hair_L05_Flyaway"], zs); m = (lo < .80) & (hi > 1.40); X, lo = X[m], lo[m]; X = np.concatenate([X, X * mir]); lo = np.r_[lo, lo]; a = X[:, 63, 0]
+    P = X[np.abs(a) < .040].mean(0); P[:, 0] = 0; C["hair_backC"] = ("head", resample(P[zs >= .60], 8)); i = np.flatnonzero(a >= .040); i = i[np.argsort(a[i])]; w = np.linspace(0, 1, BACK + 1) ** 1.15 * len(i)
+    for n in range(BACK):
+        g = i[int(w[n]):int(w[n + 1])]; P = resample(X[g].mean(0)[zs >= max(lo[g].mean() - .02, .50)], 8); C[f"hair_backL{n + 1}"], C[f"hair_backR{n + 1}"] = ("head", P), ("head", P * mir)
+        for s_ in "LR": links.append((f"hair_back{s_}{n}" if n else "hair_backC", f"hair_back{s_}{n + 1}", 1.0))
+    zs = np.linspace(1.500, .86, 65); X, lo, hi = at_heights(["YX_Hair_L05_Sweep"], zs); X = X[lo < 1.0]; P = (np.abs(X) * [1, 0, 0] + X * [0, 1, 1]).mean(0); P = resample(P, 7); C["hair_sweepL"], C["hair_sweepR"] = ("head", P), ("head", P * mir)
+    for s_ in "LR": links.append((f"hair_sweep{s_}", f"hair_back{s_}{BACK}", .5))
     ar = co("YX_Hair_L06_TopArc"); c = ar.mean(0); C["hair_ahoge"] = ("head", np.array([(-.003, c[1], 1.664), (-.008, c[1], 1.700), (.010, c[1], 1.742)]))
     # ---- ornaments of the hair
-    for i, k in ((0, 3), (1, 4)): t = co(f"YX_Acc_RibbonTail{i}"); z = np.linspace(t[:, 2].max() - .004, t[:, 2].min() + .004, 13); C[f"acc_ribbon{i}"] = ("head", resample(by_height(t, z, .010), k))
-    bs, cf = co("YX_Acc_BlackStar"), co("YX_Acc_CrystalFlower"); q = bs[bs[:, 2] < 1.552]; C["acc_beadL"] = ("head", by_height(q, (1.552, 1.513, 1.474), .006)); q = cf[(cf[:, 2] < 1.545)]; C["acc_beadR"] = ("head", by_height(q, (1.560, 1.520, 1.490), .008))
-    # ---- skirt, eight ribs
+    for i, k in ((0, 4), (1, 6)): t = co(f"YX_Acc_RibbonTail{i}"); z = np.linspace(t[:, 2].max() - .004, t[:, 2].min() + .004, 13); C[f"acc_ribbon{i}"] = ("head", resample(by_height(t, z, .010), k))
+    bs, cf = co("YX_Acc_BlackStar"), co("YX_Acc_CrystalFlower"); q = bs[bs[:, 2] < 1.552]; C["acc_beadL"] = ("head", by_height(q, (1.552, 1.526, 1.500, 1.474), .006)); q = cf[(cf[:, 2] < 1.545)]; C["acc_beadR"] = ("head", by_height(q, (1.560, 1.537, 1.514, 1.490), .008))
+    # ---- skirt: a closed ring of ribs
     sk = S["skirt"]; az = np.degrees(np.arctan2(sk[-1, :, 0], -(sk[-1, :, 1] + .040)))
-    for i in range(8): j = int(np.argmin(np.abs((az - i * 45 + 180) % 360 - 180))); g = sk[:, max(j - 5, 0):j + 6].mean(1) if 5 < j < sk.shape[1] - 6 else sk[:, j]; C[f"skirt_{i}"] = ("hips", np.stack([np.interp((1.120, 1.005, .885), g[::-1, 2], g[::-1, c]) for c in range(3)], 1))
-    st = co("YX_Stars_Skirt"); q = st[st[:, 2] < .872]; C["skirt_pendant"] = ("skirt_0_2", by_height(q, (.878, .706), .008))
+    CUT["skirt"] = []
+    for i in range(SKIRT): j = int(np.argmin(np.abs((az - i * 360 / SKIRT + 180) % 360 - 180))); CUT["skirt"].append(j); g = sk[:, max(j - 5, 0):j + 6].mean(1) if 5 < j < sk.shape[1] - 6 else sk[:, j]; C[f"skirt_{i}"] = ("hips", np.stack([np.interp((1.115, 1.040, .962, .885), g[::-1, 2], g[::-1, c]) for c in range(3)], 1)); links.append((f"skirt_{i}", f"skirt_{(i + 1) % SKIRT}", 1.0, .5))
+    st = co("YX_Stars_Skirt"); q = st[st[:, 2] < .872]; c = by_height(q, (.878, .792, .706), .008); k = min(range(SKIRT), key=lambda i: np.linalg.norm(C[f"skirt_{i}"][1][-1] - c[0])); C["skirt_pendant"] = (f"skirt_{k}_3", c)
     # ---- train: ribs are columns of the pattern pieces
     sp, bp, sm = S["side"], S["back"], S["streamer"]; pick = lambda g, u: g[:, int(round(u * (g.shape[1] - 1)))]
     def rib(g, z0, k): o = np.argsort(g[:, 2]); z = np.linspace(z0, g[:, 2].min() + .01, 40); return resample(np.stack([np.interp(z, g[o, 2], g[o, j]) for j in range(3)], 1), k)
-    for i, u in enumerate((.10, .50, .90)): p = rib(pick(sp, u), 1.080, 5); C[f"train_L{i}"], C[f"train_R{i}"] = ("hips", p), ("hips", p * mir)
-    p = rib(pick(bp, .5), 1.080, 4); p[:, 0] = 0; C["train_C"] = ("hips", p); p = rib(pick(bp, .93), 1.080, 4); p = p * np.sign(p[-1, 0]) * [1, 0, 0] + p * [0, 1, 1]; C["train_CL"], C["train_CR"] = ("hips", p), ("hips", p * mir)
-    p = rib(sm[:-1].mean(1), .945, 4); C["streamer_L"], C["streamer_R"] = ("hips", p), ("hips", p * mir)
-    for k in "LR": t = co("YX_Bow_Tail" + k); C["bow_" + k] = ("hips", by_height(t, np.linspace(1.140, t[:, 2].min() + .006, 4), .012))
-    # ---- hanging point of the wide sleeves
-    for k, n in (("L", "left"), ("R", "right")):
-        t = co("YX_Sleeve_" + k); low = t[t[:, 2] < .72].mean(0); top = np.array([.222 * np.sign(low[0]), low[1] * .35, .960]); mid = t[np.abs(t[:, 2] - .84) < .015]; mid = mid[mid[:, 1] > np.median(mid[:, 1])].mean(0); q = np.array([top, mid * [1, 1, 0] + [0, 0, .84], low * [1, 1, 0] + [0, 0, .684]]); C["sleeve_" + k] = (n + "LowerArm", resample(q, 3))
-    C["choker_cross"] = ("neck", np.array([(0, -.0375, 1.4340), (0, -.062, 1.386)])); return C
+    for i, u in enumerate(TRAIN_U):
+        p = rib(pick(sp, u), 1.080, 6); C[f"train_L{i}"], C[f"train_R{i}"] = ("hips", p), ("hips", p * mir)
+        if i: links += [(f"train_{s_}{i - 1}", f"train_{s_}{i}", 1.0, .7) for s_ in "LR"]
+        if i > 1: links += [(f"train_{s_}{i - 2}", f"train_{s_}{i}", .7) for s_ in "LR"]          # keeps the folds of the panel apart
+    p = rib(pick(bp, .5), 1.080, 5); p[:, 0] = 0; C["train_C"] = ("hips", p); last = {"L": "train_C", "R": "train_C"}
+    for n, u in ((1, .73), (2, .96)):
+        p = rib(pick(bp, u), 1.080, 5); p = p * np.sign(p[-1, 0]) * [1, 0, 0] + p * [0, 1, 1]
+        for s_, q in (("L", p), ("R", p * mir)): C[f"train_C{s_}{n}"] = ("hips", q); links.append((last[s_], f"train_C{s_}{n}", 1.0, .7)); last[s_] = f"train_C{s_}{n}"
+    links += [(f"train_{s_}{len(TRAIN_U) - 1}", f"train_C{s_}2", .3) for s_ in "LR"] + [("train_CL1", "train_CR1", .7)]
+    p = rib(sm[:-1].mean(1), .945, 5); C["streamer_L"], C["streamer_R"] = ("hips", p), ("hips", p * mir)
+    for k in "LR": t = co("YX_Bow_Tail" + k); C["bow_" + k] = ("hips", by_height(t, np.linspace(1.140, t[:, 2].min() + .006, 5), .012))
+    # ---- bell of the wide sleeves: ribs in front, at the tip and behind
+    sl = S["sleeve"]
+    for k, n, sx in (("L", "left", 1), ("R", "right", -1)):
+        for i, c in enumerate(SLEEVE_COL): p = resample(sl[SLEEVE_ROW:, c - 3:c + 4].mean(1), 3); C[f"sleeve_{k}{i}"] = (n + "LowerArm", p * [sx, 1, 1])
+        links += [(f"sleeve_{k}0", f"sleeve_{k}1", 1.0, .6), (f"sleeve_{k}1", f"sleeve_{k}2", 1.0, .6), (f"sleeve_{k}0", f"sleeve_{k}2", .6)]
+    C["choker_cross"] = ("neck", np.array([(0, -.0375, 1.4340), (0, -.062, 1.386)])); return C, links
+
+
+SLEEVE_COL, SLEEVE_ROW = (32, 56, 80), 14                                        # columns of the sleeve pattern (56 = the long tip), row where the cloth leaves the arm
+
+
+# ------------------------------------------------------------------ colliders of the dressed figure
+def fit_colliders(rig, C, R):
+    """Tapered capsules, measured on the meshes: rings of short capsules round trunk, collar, skirt and train, tubes for neck, arms with
+    sleeves and legs with boots.  Their ends are bound to the bones like the cloth they stand for."""
+    pts, caps = [], []; names = [b.name for b in rig.data.bones]; J = {b.name: (np.array(b.head_local), np.array(b.tail_local)) for b in rig.data.bones}
+    def bind(w): w = tidy(np.asarray(w)[None])[0]; k = np.argsort(-w)[:4]; return [v for i in k if w[i] > .02 for v in (names[i], round(float(w[i]), 3))]
+    def soup(L):
+        V, F, W = [], [], []; n = 0
+        for o, keep in L:
+            me = obj(o).data; v = get_co(me); f = [tuple(p.vertices) for p in me.polygons]
+            if keep is not None: f = [q for q in f if all(keep[i] for i in q)]
+            V.append(v); W.append(R[o]); F += [tuple(i + n for i in q) for q in f]; n += len(v)
+        V, W = np.vstack(V), np.vstack(W); return BVHTree.FromPolygons([tuple(v) for v in V], F), F, W
+    def add(p, r, w): pts.append([*np.round(p, 4).tolist(), round(float(r), 4), bind(w)]); return len(pts) - 1
+    def ring(Sp, z, az, r, kind, c=(0, -.012), closed=True):
+        T, F, W = Sp; idx = []
+        for a in az:
+            n = np.array([np.sin(np.radians(a)), -np.cos(np.radians(a)), 0]); h, _, k, d = T.ray_cast(Vector(np.array([*c, z]) + n * .6), Vector(-n), .598)
+            if h is None: idx.append(None); continue
+            q = np.array(h); q = np.array([*c, z]) + n * max(np.linalg.norm(q[:2] - c) - r, .002); idx.append(add(q, r, W[list(F[k])].mean(0)))
+        for i, j in zip(idx, idx[1:] + (idx[:1] if closed else [])):
+            if i is not None and j is not None: caps.append([i, j, kind])
+        return idx
+    b = obj("YX_Body"); V = get_co(b.data); ax = [names.index(s + k) for s in ("left", "right") for k in ("UpperArm", "LowerArm", "Hand")]; wa = R["YX_Body"][:, ax].sum(1); trunk = (wa < .5) & (V[:, 2] > .93)
+    full = np.arange(0, 360, 30.0); body = [("YX_Body", trunk), ("YX_Bodice", None), ("YX_Belt1", None), ("YX_Belt2", None)]; col = body + [("YX_Collar", None), ("YX_CollarBand", None)]; bare = [("YX_Body", V[:, 2] > 1.2), ("YX_Collar", None), ("YX_CollarBand", None)]
+    A, B_, Cc = soup(bare), soup(col), soup(body)
+    for z, r in ((1.402, .014), (1.383, .018), (1.362, .020)): ring(A, z, np.arange(0, 360, 22.5), r, "torso", (0, .004))
+    for z in (1.338, 1.308, 1.276, 1.242): ring(B_, z, np.arange(0, 360, 22.5), .026, "torso")
+    for z in (1.205, 1.160, 1.112): ring(Cc, z, full, .032, "torso")
+    sk = soup([("YX_Skirt", None)])
+    for z, r in ((1.060, .034), (1.005, .034), (.950, .030), (.898, .024)): ring(sk, z, full, r, "skirt", (0, -.035))
+    tr = soup([(n, None) for n in ("YX_TrainBack", "YX_TrainSide_L", "YX_TrainSide_R", "YX_TrainOverlay_L", "YX_TrainOverlay_R")])
+    for z, r in ((1.120, .030), (1.040, .032), (.950, .034), (.850, .036), (.740, .036), (.620, .036), (.490, .036)): ring(tr, z, np.arange(80, 281, 20.0), r, "train", (0, 0), False)
+    # tubes along bones
+    def tube_(kind, bone, parts, us, pc=82, dom=.5):
+        h, t = J[bone]; d = t - h; l2 = d @ d; ib = names.index(bone); P, W = np.vstack([get_co(obj(n).data) for n in parts]), np.vstack([R[n] for n in parts]); u = (P - h) @ d / l2; m = W[:, ib] > dom; ids = []
+        for v in us:
+            q = m & (np.abs(u - v) < .14)
+            if q.sum() < 8: continue
+            e = P[q] - h - u[q][:, None] * d; k = (np.percentile(e, 4, 0) + np.percentile(e, 96, 0)) / 2; r = np.percentile(np.linalg.norm(e - k, axis=1), pc); w = W[q].mean(0); ids.append(add(h + d * v + k, r, w))
+        caps.extend([i, j, kind] for i, j in zip(ids, ids[1:]))
+    tube_("neck", "neck", ["YX_Body"], (.15, .6, 1.0), 90, .3)
+    for s, S_ in (("left", "L"), ("right", "R")):
+        tube_("arm", s + "UpperArm", ["YX_Sleeve_" + S_, "YX_SleeveTierA_" + S_, "YX_SleeveTierB_" + S_], (.12, .45, .75, .97), 88); tube_("arm", s + "LowerArm", ["YX_Sleeve_" + S_, "YX_SleeveTierB_" + S_], (.10, .5, .92), 80, .4); tube_("fore", s + "LowerArm", ["YX_Body"], (.05, .5, .97), 88)
+        tube_("leg", s + "UpperLeg", ["YX_Body"], (.08, .5, .96), 90); boot = [f"YX_Boot_{S_}", f"YX_BootCuff_{S_}"]; tube_("leg", s + "LowerLeg", ["YX_Body"] + boot, (.06, .4, .70, .98), 86)
+        for i in range(len(SLEEVE_COL)):
+            Q = C[f"sleeve_{S_}{i}"][1]; ids = [add(q, .016, np.eye(len(names))[names.index(f"sleeve_{S_}{i}_{min(k, 3)}")]) for k, q in enumerate(Q) if k]; caps.extend([a, c, "sleeve"] for a, c in zip(ids, ids[1:]))
+    return {"pts": pts, "caps": caps}
+
+
+def thickness(C, R):
+    """How far the strands of a bundle lie inside of its centre line (towards the body), per bone."""
+    out = {}
+    for k, (p, Q) in C.items():
+        if not k.startswith(("hair_front", "hair_back", "hair_sweep")): continue
+        for i in range(len(Q) - 1): out[f"{k}_{i + 1}"] = []
+    for n, (c, W, names) in R.items():
+        for k in out:
+            m = W[:, names.index(k)] > .45
+            if m.any(): a, q = k.rsplit("_", 1); H, X = C[a][1][int(q) - 1], C[a][1][int(q)]; d = X - H; P = c[m]; u = np.clip((P - H) @ d / (d @ d), 0, 1); e = P - H - u[:, None] * d; inw = np.array([0, -.012, 0]) - (H + X) / 2 * [1, 1, 0]; inw /= np.linalg.norm(inw); out[k] += (e @ inw).tolist()
+    return {k: float(np.clip((np.percentile(v, 88) if len(v) > 3 else 0) + .003, .004, .030)) for k, v in out.items()}
 
 
 # ------------------------------------------------------------------ weights
@@ -125,8 +224,28 @@ class Weights:
                 a, d = Q[i], Q[i + 1] - Q[i]; u = ((P - a) @ d) / (d @ d); u = np.clip(u, -9 if i == 0 else 0, 9 if i == m - 1 else 1); e = np.linalg.norm(P - a - np.clip(u, 0, 1)[:, None] * d, axis=1); b = e < best - 1e-7; best = np.where(b, e, best); s = np.where(b, i + u, s)
             # sideways distance only: a vertex below the last joint still belongs to it
             i = np.clip(s.astype(int), 0, m - 1); f = np.clip(s - i, -1, 3); q = Q[i] + (Q[i + 1] - Q[i]) * f[:, None]; D[:, c] = np.linalg.norm(P - q, axis=1); T[:, c] = np.minimum(s, m - .5)
-        o = np.argsort(D, 1)[:, :3]; d = np.take_along_axis(D, o, 1); w = np.exp(-(d - d[:, :1]) * (d + d[:, :1]) / (2 * sig ** 2)); w = np.clip(w - (w[:, 2:3] if len(keys) > 2 else 0), 0, None)[:, :2]; w /= np.maximum(w.sum(1, keepdims=True), 1e-9); W = np.zeros((k, self.n)); r = np.arange(k)
-        for j in range(min(2, len(keys))):
+        o = np.argsort(D, 1)[:, :3]; d = np.take_along_axis(D, o, 1); w = np.exp(-(d - d[:, :1]) * (d + d[:, :1]) / (2 * sig ** 2)); w = np.clip(w - (w[:, 2:3] if len(keys) > 2 else 0), 0, None)[:, :2]; w /= np.maximum(w.sum(1, keepdims=True), 1e-9); return self.mix(C, keys, o[:, :min(2, len(keys))], w, T, base, start)
+
+    @staticmethod
+    def param(P, Q):
+        """Position along a chain, counted in links; before the first and behind the last joint it runs on."""
+        k = len(P); best = np.full(k, 1e9); s = np.zeros(k); m = len(Q) - 1
+        for i in range(m): a, d = Q[i], Q[i + 1] - Q[i]; u = ((P - a) @ d) / (d @ d); u = np.clip(u, -9 if i == 0 else 0, 9 if i == m - 1 else 1); e = np.linalg.norm(P - a - np.clip(u, 0, 1)[:, None] * d, axis=1); b = e < best - 1e-7; best = np.where(b, e, best); s = np.where(b, i + u, s)
+        return np.minimum(s, m - .5)
+
+    def pattern(self, C, keys, G, cols, P, base, start=0.0, closed=False):
+        """Cloth cut from a pattern grid (rows, columns, 3) whose ribs are the given columns: every point hangs between the two ribs beside it on
+        the pattern, not beside it in space, so folds stay apart and both sides of the cloth move alike."""
+        from scipy.spatial import cKDTree
+        nv, nu = G.shape[:2]; i, j = np.unravel_index(cKDTree(G.reshape(-1, 3)).query(P)[1], (nv, nu)); m = len(cols); cols = np.asarray(cols, float); R = np.stack([self.param(G[:, int(round(c)) % nu], C[k][1]) for c, k in zip(cols, keys)], 1)
+        if closed: x = (j - cols[0]) % nu; e = np.r_[(cols - cols[0]) % nu, nu]; a = np.clip(np.searchsorted(e, x, "right") - 1, 0, m - 1); f = (x - e[a]) / np.maximum(e[a + 1] - e[a], 1e-9); b = (a + 1) % m
+        else: a = np.clip(np.searchsorted(cols, j, "right") - 1, 0, m - 2); f = np.clip((j - cols[a]) / (cols[a + 1] - cols[a]), 0, 1); b = a + 1
+        f = smoothstep(0, 1, f); return self.mix(C, keys, np.stack([a, b], 1), np.stack([1 - f, f], 1), R[i], base, start), i, j
+
+    def mix(self, C, keys, o, w, T, base, start=0.0):
+        """Chains o (n, 2) with shares w at the positions T (n, chains)."""
+        k = len(o); W = np.zeros((k, self.n)); r = np.arange(k)
+        for j in range(o.shape[1]):
             c = o[:, j]; t = T[r, c] - .5 - start; lo = np.floor(t).astype(int); f = smoothstep(0, 1, t - lo)
             for idx, g in ((lo, 1 - f), (lo + 1, f)):
                 g = g * w[:, j]; up = idx < 0; W[up] += base[up] * g[up, None]
@@ -182,18 +301,35 @@ def skin(rig, C):
         """Bodice: like the skin of the trunk below it, the part that goes along with a raised arm included."""
         W = near(P, "torso", wa < .5); K = [i for i, n in enumerate(Q.names) if n in TORSO or n.endswith(("Shoulder", "UpperArm"))]; Z = np.zeros_like(W); Z[:, K] = W[:, K]; s = Z.sum(1); Z[s < 1e-6, ix["hips"]] = 1; return Z / Z.sum(1, keepdims=True)
     head_w = lambda P: neck_blend(P, Q)
-    back = [k for k in C if k.startswith("hair_back")]; ribs = [k for k in C if k.startswith("skirt_") and k != "skirt_pendant"]; tr = {s: [k for k in C if k.startswith("train_" + s) and k[6:] not in ("C", "CL", "CR")] for s in "LR"}; trc = ["train_C", "train_CL", "train_CR"]
-    def f_skirt(P): return Q.chain(P, C, ribs, torso(P), .055, -.35)
-    def f_train(P):
-        W = np.zeros((len(P), N)); hips = torso(P); s = P[:, 0] > 0
-        for k, m in (("L", s), ("R", ~s)):
-            if m.any(): W[m] = Q.chain(P[m], C, tr[k] + ["train_C" + k], hips[m], .060, -.2)
+    back = [k for k in C if k.startswith("hair_back")]; ribs = [k for k in C if k.startswith("skirt_") and k != "skirt_pendant"]; tr = {s: [k for k in C if k.startswith("train_" + s)] for s in "LR"}; trc = [k for k in C if k.startswith("train_C")]; HS = {}
+    def f_hair(n, keys, sig, sides=False):
+        """Hair: one set of weights per ring of a strand, so that strands bend but never get squashed or torn."""
+        c, s, rg = strands(n); H = Q.one(len(c), "head")
+        if sides:
+            W = np.zeros((len(c), N)); left = np.bincount(s, c[:, 0])[s] > 0
+            for S_, m in (("L", left), ("R", ~left)): W[m] = Q.chain(c[m], C, [k for k in keys if k[len("hair_front"):][:1] == S_ or k.startswith(("hair_side" + S_, "hair_sweep" + S_, "hair_back" + S_))], H[m], sig)
+        else: W = Q.chain(c, C, keys, H, sig)
+        W = tidy(W); HS[n] = (c, W, Q.names); return W[rg]
+    from scipy.spatial import cKDTree
+    DS = dict(np.load(WORK + "/dress_surf.npz")); mir = np.array([-1, 1, 1.0]); MID = {}
+    def mid(P): n = len(P) // 2; return (P[:n] + P[n:]) / 2
+    def both(name, W):
+        """The same weights for the outside and the inside of a double layered cloth; kept for everything that is sewn to it."""
+        MID[name] = (cKDTree(mid(get_co(obj(name).data))), W); return np.vstack([W, W])
+    def follow(P, names_):
+        """Lining, overlay, piping, chains: like the nearest point of the cloth they belong to."""
+        q = [MID[n] for n in names_]; d = np.stack([t.query(P)[0] for t, _ in q], 1).argmin(1); W = np.zeros((len(P), N))
+        for i, (t, w) in enumerate(q):
+            if (d == i).any(): dd, j = t.query(P[d == i], k=3); f = 1 / (dd + 1e-4); W[d == i] = (w[j] * (f / f.sum(1, keepdims=True))[..., None]).sum(1)
         return W
-    f_back = lambda P: Q.chain(P, C, trc, torso(P), .055, -.2)
+    def f_skirt(P): m = mid(P); return both("YX_Skirt", Q.pattern(C, ribs, DS["skirt"], CUT["skirt"], m, torso(m), -.35, True)[0])
+    def f_side(P, k): m = mid(P); g = DS["side"] * (mir if k == "R" else 1); return both("YX_TrainSide_" + k, Q.pattern(C, tr[k], g, [u * (g.shape[1] - 1) for u in TRAIN_U], m, torso(m), -.2)[0])
+    def f_panel(P): m = mid(P); g = DS["back"]; K = ["train_CR2", "train_CR1", "train_C", "train_CL1", "train_CL2"]; K = K if g[-1, 0, 0] < 0 else K[::-1]; return both("YX_TrainBack", Q.pattern(C, K, g, [u * (g.shape[1] - 1) for u in (.04, .27, .5, .73, .96)], m, torso(m), -.2)[0])
     def f_arm(P, k):
         S = {"L": "left", "R": "right"}[k]; sx = 1 if k == "L" else -1; W = near(P, "arm" + k, (V[:, 0] * sx > .02) & (wa > .30)); hd = [i for i, n in enumerate(Q.names) if n.startswith(S) and (n.endswith("Hand") or any(z in n for z in ("Thumb", "Index", "Middle", "Ring", "Little")))]; W[:, ix[S + "LowerArm"]] += W[:, hd].sum(1); W[:, hd] = 0; return W
     def f_sleeve(P, k):
-        W = f_arm(P, k); c = f"sleeve_{k}"; X = Q.chain(P, C, [c], W, .05); g = smoothstep(.985, .900, P[:, 2])[:, None]; return W * (1 - g) + X * g
+        """Bell of the sleeve: the lower half hangs on its three ribs, the upper half rides on the forearm."""
+        m = mid(P); W = f_arm(m, k); X, i, j = Q.pattern(C, [f"sleeve_{k}{i}" for i in range(len(SLEEVE_COL))], DS["sleeve"] * (mir if k == "R" else 1), SLEEVE_COL, m, W); a, b = SLEEVE_COL[0], SLEEVE_COL[-1]; g = (smoothstep(a - 26, a - 2, j) * smoothstep(b + 26, b + 2, j) * smoothstep(SLEEVE_ROW - 3, SLEEVE_ROW + 6, i))[:, None]; return both("YX_Sleeve_" + k, W * (1 - g) + X * g)
     R = {}
     def put(name, W, it=0, rigid=False):
         o = obj(name)
@@ -202,7 +338,7 @@ def skin(rig, C):
         elif it: W = diffuse(W, o.data, it)
         assign(o, W, Q.names); R[name] = W
     P_ = lambda n: get_co(obj(n).data)
-    for o in [o for o in bpy.data.objects if o.type == "MESH" and o.name.startswith("YX_")]:
+    for o in sorted([o for o in bpy.data.objects if o.type == "MESH" and o.name.startswith("YX_")], key=lambda o: o.name.startswith(("YX_Piping", "YX_Stars", "YX_TrainLining", "YX_TrainOverlay"))):          # cloth first, then what is sewn to it
         n = o.name; P = get_co(o.data)
         if n == "YX_Body": put(n, WB)
         elif n == "YX_Head": put(n, head_w(P))
@@ -218,17 +354,19 @@ def skin(rig, C):
         elif n.startswith("YX_Bow"): put(n, torso(P), rigid=True)
         elif n in ("YX_Collar", "YX_CollarBand", "YX_Piping_Collar"): put(n, f_collar(P, near, Q, V, wa), 14 if n == "YX_Collar" else 6)
         elif n == "YX_Stars_Collar": put(n, f_collar(P, near, Q, V, wa), rigid=True)
-        elif n.startswith(("YX_Skirt", "YX_Petticoat", "YX_Piping_Skirt")): put(n, f_skirt(P), 2)
-        elif n == "YX_Stars_Skirt": W = f_skirt(P); m = P[:, 2] < .876; W[m] = Q.one(int(m.sum()), "skirt_pendant_1"); put(n, W, rigid=True)
-        elif n.startswith("YX_SleeveTier"): put(n, f_arm(P, n[-1]), 12)
-        elif n.startswith("YX_Sleeve_"): put(n, f_sleeve(P, n[-1]), 10)
-        elif n in ("YX_Piping_Sleeve", "YX_Stars_Sleeve"):
-            W = np.zeros((len(P), N)); s = P[:, 0] > 0
-            for k, m in (("L", s), ("R", ~s)): W[m] = f_sleeve(P[m], k)
-            put(n, W, 0 if "Stars" in n else 3, rigid="Stars" in n)
-        elif n == "YX_TrainBack" or n == "YX_Piping_TrainBack": put(n, f_back(P), 2)
-        elif n.startswith(("YX_Train", "YX_Piping_Train")): put(n, f_train(P), 2)
-        elif n == "YX_Stars_Train": W = f_train(P); m = (np.abs(P[:, 0]) < .150) & (P[:, 1] < .0) & (P[:, 2] < .36); W[m & (P[:, 0] > 0), :] = Q.one(1, "streamer_L_4"); W[m & (P[:, 0] < 0), :] = Q.one(1, "streamer_R_4"); put(n, W, rigid=True)
+        elif n == "YX_Skirt": put(n, f_skirt(P))
+        elif n == "YX_Petticoat": put(n, Q.chain(P, C, ribs, torso(P), .034, -.35), 2)
+        elif n.startswith("YX_Piping_Skirt"): put(n, follow(P, ["YX_Skirt"]))
+        elif n == "YX_Stars_Skirt": W = follow(P, ["YX_Skirt"]); m = P[:, 2] < .876; W[m] = Q.chain(P[m], C, ["skirt_pendant"], Q.one(int(m.sum()), C["skirt_pendant"][0]), .05); put(n, W, rigid=True)
+        elif n.startswith("YX_SleeveTier"): W = diffuse(f_arm(P, n[-1]), o.data, 12); h = len(P) // 2; put(n, both(n, (W[:h] + W[h:]) / 2))
+        elif n.startswith("YX_Sleeve_"): put(n, f_sleeve(P, n[-1]))
+        elif n in ("YX_Piping_Sleeve", "YX_Stars_Sleeve"): put(n, follow(P, ["YX_Sleeve_L", "YX_Sleeve_R", "YX_SleeveTierA_L", "YX_SleeveTierA_R", "YX_SleeveTierB_L", "YX_SleeveTierB_R"]), rigid="Stars" in n)
+        elif n == "YX_TrainBack": put(n, f_panel(P))
+        elif n == "YX_Piping_TrainBack": put(n, follow(P, ["YX_TrainBack"]))
+        elif n.startswith("YX_TrainSide_"): put(n, f_side(P, n[-1]))
+        elif n.startswith(("YX_TrainLining_", "YX_TrainOverlay_")): put(n, follow(P, ["YX_TrainSide_" + n[-1]]))
+        elif n.startswith("YX_Piping_Train"): put(n, follow(P, ["YX_TrainSide_L", "YX_TrainSide_R"]))
+        elif n == "YX_Stars_Train": W = follow(P, ["YX_TrainSide_L", "YX_TrainSide_R"]); m = (np.abs(P[:, 0]) < .150) & (P[:, 1] < .0) & (P[:, 2] < .36); W[m & (P[:, 0] > 0), :] = Q.one(1, "streamer_L_5"); W[m & (P[:, 0] < 0), :] = Q.one(1, "streamer_R_5"); put(n, W, rigid=True)
         elif n.startswith("YX_Streamer"): put(n, Q.chain(P, C, ["streamer_" + n[-1]], Q.one(len(P), "hips"), .05))
         elif n.startswith("YX_Boot"):
             W = np.zeros((len(P), N))
@@ -236,16 +374,17 @@ def skin(rig, C):
                 m = np.full(len(P), n[-1] == S[0].upper()) if n[-2:] in ("_L", "_R") else P[:, 0] * sx > 0
                 if m.any(): W[m] = f_boot(P[m], S, Q, rig)
             put(n, W, 0, rigid="Stars" in n or "Heel" in n)
-        elif n in ("YX_Hair_L01_Fringe",): put(n, Q.chain(P, C, ["hair_fringeC", "hair_fringeL", "hair_fringeR"], Q.one(len(P), "head"), .020))
-        elif n in ("YX_Hair_L02_SideFringe", "YX_Hair_L03_FrontLocks"): put(n, sided(P, Q, C, "hair_side" if "L02" in n else "hair_front", .03))
-        elif n in ("YX_Hair_L04_BackInner", "YX_Hair_L04_BackMantle", "YX_Hair_L05_Flyaway", "YX_Hair_L05_Sweep"): put(n, Q.chain(P, C, back, Q.one(len(P), "head"), .050))
-        elif n == "YX_Hair_L06_TopArc": W = Q.chain(P, C, ["hair_ahoge"], Q.one(len(P), "head"), .05); put(n, W)
+        elif n in ("YX_Hair_L01_Fringe",): put(n, f_hair(n, ["hair_fringeC", "hair_fringeL", "hair_fringeR"], .020))
+        elif n in ("YX_Hair_L02_SideFringe", "YX_Hair_L03_FrontLocks"): put(n, f_hair(n, [k for k in C if k.startswith("hair_side" if "L02" in n else "hair_front")], .012, True))
+        elif n == "YX_Hair_L05_Sweep": put(n, f_hair(n, [k for k in C if k.startswith("hair_sweep")] + [f"hair_back{s_}{BACK}" for s_ in "LR"], .035, True))
+        elif n in ("YX_Hair_L04_BackInner", "YX_Hair_L04_BackMantle", "YX_Hair_L05_Flyaway"): put(n, f_hair(n, back, .030))
+        elif n == "YX_Hair_L06_TopArc": put(n, f_hair(n, ["hair_ahoge"], .05))
         elif n.startswith("YX_Acc_RibbonTail"): put(n, Q.chain(P, C, ["acc_ribbon" + n[-1]], Q.one(len(P), "head"), .05))
         elif n == "YX_Acc_BlackStar": put(n, np.where((P[:, 2] < 1.556)[:, None], Q.chain(P, C, ["acc_beadL"], Q.one(len(P), "head"), .05), Q.one(len(P), "head")), rigid=True)
         elif n == "YX_Acc_CrystalFlower": put(n, np.where((P[:, 2] < 1.565)[:, None], Q.chain(P, C, ["acc_beadR"], Q.one(len(P), "head"), .05), Q.one(len(P), "head")), rigid=True)
         elif n.startswith("YX_Acc"): put(n, Q.one(len(P), "head"))
         else: print("no weights:", n)
-    return R
+    return R, HS
 
 
 def neck_blend(P, Q):
@@ -261,12 +400,6 @@ def body_weights(o, V, vs, Q):
     z = V[:, 2]; tr = [Q.ix[k] for k in TORSO + ("head",)]; t = W[:, tr].sum(1); S = np.zeros_like(W); e = [("hips", None, 1.035), ("spine", 1.035, 1.135), ("chest", 1.135, 1.240), ("upperChest", 1.240, None)]
     for k, lo, hi in e: S[:, Q.ix[k]] = (smoothstep(lo - .045, lo + .045, z) if lo else 1) * (1 - (smoothstep(hi - .045, hi + .045, z) if hi else 0))
     r = np.hypot(V[:, 0], V[:, 1] - .008); c = (smoothstep(1.372, 1.400, z) * smoothstep(.070, .045, r))[:, None]; S = S * (1 - c) + neck_blend(V, Q) * c; W[:, tr] = 0; W = W + S * t[:, None]; top = (smoothstep(1.395, 1.415, z) * (r < .055))[:, None]; return W * (1 - top) + neck_blend(V, Q) * top
-
-
-def sided(P, Q, C, pre, sig):
-    W = np.zeros((len(P), Q.n)); s = P[:, 0] > 0; H = Q.one(len(P), "head")
-    for k, m in (("L", s), ("R", ~s)): W[m] = Q.chain(P[m], C, [pre + k], H[m], sig)
-    return W
 
 
 def f_collar(P, near, Q, V, wa):
@@ -312,10 +445,11 @@ def armature(B, C):
 
 def run():
     b = obj("YX_Body"); V = get_co(b.data); vs = np.load(WORK + "/body_cache.npz")["vs"]; D = np.load(HERE + "/data/mh_rig.npz"); W = D["W"][vs].astype(float); W /= W.sum(1, keepdims=True); names = [MAP[str(k)] for k in D["names"]]
-    B = skeleton(V, vs, W, names); C = chains(); rig = armature(B, C); skin(rig, C)
+    B = skeleton(V, vs, W, names); C, links = chains(); rig = armature(B, C); R, HS = skin(rig, C)
     for o in [o for o in bpy.data.objects if o.type == "MESH" and o.name.startswith("YX_")]:
         m = o.modifiers.get("YX_Armature") or o.modifiers.new("YX_Armature", "ARMATURE"); m.object = rig; o.modifiers.move(o.modifiers.find("YX_Armature"), 0); o.parent = rig
-    import yx_spring; json.dump(yx_spring.table(C, {b.name: (b.head_local, b.tail_local) for b in rig.data.bones}), open(HERE + "/data/springs.json", "w"), ensure_ascii=False, separators=(",", ":")); print("bones", len(rig.data.bones), "humanoid", len(B), "chains", len(C)); return rig, B, C
+    import yx_physics; T = yx_physics.table(C, {b.name: (np.array(b.head_local), np.array(b.tail_local)) for b in rig.data.bones}, fit_colliders(rig, C, R), thickness(C, HS), links); json.dump(T, open(HERE + "/data/physics.json", "w"), ensure_ascii=False, separators=(",", ":")); print("physics", len(T["bones"]), "links", sum(map(len, T["threads"])), "threads", len(T["caps"]), "capsules")
+    print("bones", len(rig.data.bones), "humanoid", len(B), "chains", len(C)); return rig, B, C
 
 
 if __name__ == "__main__":
