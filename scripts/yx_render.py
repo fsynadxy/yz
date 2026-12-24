@@ -84,6 +84,7 @@ def sticks():
 def main(names):
     ALL = ("YX_",)
     for n in names:
+        n, _, sel = n.partition(":"); sel = sel.split(",") if sel else None; pick = lambda k: sel is None or str(k) in sel          # steps:0,1,2  faces:joy,aa - one MCP command has to end within 180 s
         show(ALL); modifiers("YX_Outline", True); bpy.context.scene["yx_open"] = 0.0; bpy.context.view_layer.material_override = None
         if n.startswith("CAM_"): import yx_finish_cams as K; yaw, cx, cy, cz, w, h, res, d = K.CAMS[n]; snap(n, yaw, cx, cy, cz, w, h, res, persp=d)
         elif n in CLOSE: yaw, p, cx, cy, cz, w, h, res = CLOSE[n]; snap(n, yaw, cx, cy, cz, w, h, res, pitch=p)
@@ -91,11 +92,12 @@ def main(names):
             wear("Body Bodice Skirt Belt Collar Boots Choker", ("YX_Petticoat",))
             for k, yaw in (("inner_front", 0), ("inner_right", -90), ("inner_back", 180)): snap(k, yaw, 0, 0, .74, .62, 1.50, 2000)
         elif n == "steps":                                                      # from the base body to the finished figure, one garment after the other
-            for i in range(len(ORDER)): wear(" ".join(ORDER[:i + 1])); snap(f"step_{i:02d}", 24, .02, .04, .87, .95, 1.8, 1500)
+            for i in filter(pick, range(len(ORDER))): wear(" ".join(ORDER[:i + 1])); snap(f"step_{i:02d}", 24, .02, .04, .87, .95, 1.8, 1500)
         elif n == "stepsback":
-            for i in (0, 2, 4, 6, 8): wear(" ".join(ORDER[:i + 1])); snap(f"stepback_{i:02d}", 200, 0, .06, .87, .95, 1.8, 1500)
+            for i in filter(pick, (0, 2, 4, 6, 8)): wear(" ".join(ORDER[:i + 1])); snap(f"stepback_{i:02d}", 200, 0, .06, .87, .95, 1.8, 1500)
         elif n == "pieces":                                                     # every garment on its own, outside and inside
             for k, box in PIECE.items():
+                if not pick(k): continue
                 wear(k); snap(f"piece_{k}", box[0], *box[2:], 1100); snap(f"pieceb_{k}", box[1], *box[2:], 1100)
         elif n == "barehead":                                                   # the head without hair, same framing as the F sheets
             wear("Body")
@@ -118,11 +120,11 @@ def main(names):
             show(("YX_Bodice", "YX_Collar", "YX_Skirt", "YX_Belt", "YX_SleeveTier", "YX_TmpNone")); T += [wire(bpy.data.objects[k], .00016) for k in ("YX_Bodice", "YX_Collar", "YX_Skirt", "YX_Belt1", "YX_Belt2", "YX_SleeveTierA_L", "YX_SleeveTierA_R", "YX_SleeveTierB_L", "YX_SleeveTierB_R")]; bpy.data.objects["YX_CollarBand"].hide_render = True; snap("wire_dress", 14, 0, 0, 1.12, .52, .56, 1500)
             for o in T: bpy.data.objects.remove(o, do_unlink=True)
         elif n == "faces":                                                      # expressions and visemes
-            for k in FACES: face(k); snap("face_" + k, 0, 0, -.02, 1.541, .215, .215, 900)
-            for k in ("joy", "blink", "aa"): face(k); snap(f"face34_{k}", 32, 0, -.02, 1.541, .215, .215, 900)
+            for k in filter(pick, FACES): face(k); snap("face_" + k, 0, 0, -.02, 1.541, .215, .215, 900)
+            for k in filter(pick, ("joy", "blink", "aa")): face(k); snap(f"face34_{k}", 32, 0, -.02, 1.541, .215, .215, 900)
             face()
         elif n == "motion":                                                     # the four clips, hair and cloth simulated
-            for k, a, f, yaw in MOTION: pose(a, f); face({"bow": "relaxed", "wave_b": "happy", "wave_a": "happy", "talk_a": "aa", "talk_b": "ee"}.get(k)); snap("motion_" + k, yaw, -.03 if "wave" in k else 0, 0, .87, 1.12, 1.8, 1700)
+            for k, a, f, yaw in [m for m in MOTION if pick(m[0])]: pose(a, f); face({"bow": "relaxed", "wave_b": "happy", "wave_a": "happy", "talk_a": "aa", "talk_b": "ee"}.get(k)); snap("motion_" + k, yaw, -.03 if "wave" in k else 0, 0, .87, 1.12, 1.8, 1700)
             pose(); face()
         elif n == "rig":
             V = (("front", 0, 0), ("left", 90, .10), ("back", 180, 0))

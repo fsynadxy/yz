@@ -84,8 +84,9 @@ def run():
     rig = bpy.data.objects["YX_Rig"]
     for a in list(bpy.data.actions): bpy.data.actions.remove(a)
     ad = rig.animation_data_create(); M = {b.name: b.matrix_local.to_3x3() for b in rig.data.bones}
+    ks = sorted({k for _, f, T in CLIPS for i in range(int(T * 2) + 1) for k in f(i / 2)})          # every clip keys the same bones: nothing of the previous clip is left over
     for name, f, T in CLIPS:
-        A = bpy.data.actions.new(name); A.use_fake_user = True; ad.action = A; n = int(round(T * FPS)); step = 3; ks = sorted({k for i in range(0, n + 1, 15) for k in f(i / FPS)}); last = {}
+        A = bpy.data.actions.new(name); A.use_fake_user = True; ad.action = A; n = int(round(T * FPS)); step = 3; last = {}
         for i in range(0, n + 1, step):
             v = f(i / FPS)
             for k in ks:

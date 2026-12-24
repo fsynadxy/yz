@@ -128,7 +128,7 @@ def s9():
 
 
 def s10():
-    w = Image.open(os.environ.get("YX_WEB", R + "/_work/web.png")).convert("RGB"); save(sheet(10, "实时版核对", "三角面 322,726，按衣物分成 14 个网格，可逐件开关；glTF 官方校验 0 错误 0 警告。左：GLB 在浏览器 three.js 中的实际画面（无描边、无灯光，待机动作中的一帧）。右：Blender 母版。", [[(w, "实时版 GLB · three.js"), (view("CAM_KV_Portrait"), "母版 · Blender")]], 1300), "10_实时版核对")
+    w = Image.open(os.environ.get("YX_WEB", R + "/_work/web.png")).convert("RGB"); save(sheet(10, "实时版核对", "三角面 323,638，按衣物分成 14 个网格，可逐件开关；glTF 官方校验 0 错误 0 警告。左：网页预览里的实时版，浏览器实际画面（待机动作中的一帧，微笑）。右：Blender 母版。", [[(w, "实时版 GLB · three.js"), (view("CAM_KV_Portrait"), "母版 · Blender")]], 1300), "10_实时版核对")
 
 
 def s11():

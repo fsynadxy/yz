@@ -23,7 +23,7 @@ aside h2{font-size:15px;margin:0}#steptext{margin:0 0 6px;font-size:13px;color:v
 @media(max-width:640px){aside{width:min(212px,56vw);padding:10px}#list button{padding:4px 7px;font-size:12.5px}.row button{padding:6px 4px;font-size:13px}}
 @media(min-width:861px) and (max-height:760px){aside{padding:10px 12px;top:10px;max-height:calc(100vh - 88px)}#list li{margin-bottom:2px}#list button{min-height:27px;padding:2px 9px}.row{margin:2px 0 6px}.row button,.modes button{min-height:32px;padding:4px 0}.modes{margin-top:6px}#step{height:22px}}
 @media(max-width:640px){nav button{padding:7px 10px;font-size:13px}nav hr{display:none}}
-</style></head><body><div id="stage"></div><header><h1>银星 v1</h1><p>实时版，${tris} 面，带骨骼与表情。拖动旋转，滚轮或双指缩放。</p></header><div id="load">正在载入模型…</div>
+</style></head><body><div id="stage"></div><header><h1>银星 v1</h1><p>${tris} 面。拖动旋转，滚轮或双指缩放。</p></header><div id="load">正在载入模型…</div>
 <button id="open" aria-expanded="false" aria-controls="parts">动作与部件</button>
 <aside id="parts" aria-label="动作、表情与部件"><div class="tabs" role="tablist"><button role="tab" data-tab="life" aria-selected="true">动作表情</button><button role="tab" data-tab="wear" aria-selected="false">部件</button></div>
 <div data-pane="life"><h2>动作</h2><div id="acts" class="grid"></div><h2>表情</h2><div id="moods" class="grid"></div><label for="power">表情强度</label><input id="power" type="range" min="0" max="1" step=".05" value="1"><h2>自动</h2><div class="grid two"><button id="blink" aria-pressed="true">眨眼</button><button id="gaze" aria-pressed="true">看向镜头</button><button id="sway" aria-pressed="true">头发衣摆</button><button id="bones" aria-pressed="false">显示骨骼</button></div></div>

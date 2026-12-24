@@ -100,14 +100,23 @@ def on_body(lo, hi, gap, top):
 def underwear(mats):
     """Plain two-piece underwear of the base model: strapless top and short trunks, white jersey with a lavender binding.  It stays on under every garment."""
     from yx_geo import tube, Bag
+    from scipy.interpolate import CubicSpline; from scipy.ndimage import gaussian_filter1d; from mathutils.bvhtree import BVHTree
+    skin = bpy.data.objects["YX_Body"].data; S = get_co(skin); tree = BVHTree.FromPolygons([tuple(v) for v in S], [tuple(p.vertices) for p in skin.polygons])
     st = lambda a, b, x: smoothstep(a, b, x)
     leg = lambda ph, x, y: .8845 + .016 * st(.050, .110, np.abs(x)) + .008 * st(.0, .05, y)
-    for name, (P, G, loops), r in (("YX_UnderShorts", on_body(leg, lambda ph, x, y: np.full(len(ph), 1.102), .0016, .0014), .0010), ("YX_UnderTop", on_body(lambda ph, x, y: 1.084 + .004 * np.cos(np.radians(ph)), lambda ph, x, y: suit_top(ph), .0023, .0028), .0010)):
+    for name, (P, G, loops), r in (("YX_UnderShorts", on_body(leg, lambda ph, x, y: np.full(len(ph), 1.102), .0018, .0030), .0017), ("YX_UnderTop", on_body(lambda ph, x, y: 1.084 + .004 * np.cos(np.radians(ph)), lambda ph, x, y: suit_top(ph), .0017, .0028), .0017)):
+        k = st(1.066, 1.080, P[:, 2]) * .0013 if name.endswith("Shorts") else st(1.092, 1.108, P[:, 2]) * st(1.185, 1.160, P[:, 2]) * .0011; d = np.c_[P[:, 0], P[:, 1] - .004]; P = P - np.c_[d / np.linalg.norm(d, axis=1, keepdims=True) * k[:, None], np.zeros(len(P))]          # close fit below the belts
         B = Bag(); B.add(P, G, np.c_[P[:, 0] * 3 + .5, P[:, 2] * 3 % 1])
         for L in loops:
             if name.endswith("Shorts") and P[L][:, 2].mean() > 1.0: continue                          # waist: lies under the hem of the top
-            t, f = tube(P[np.array(L + [L[0]])], r, 5, caps=False); B.add(t, f, m=1)
+            q = P[np.array(L[-3:] + L + L[:4])]; u = np.arange(len(q)); q = CubicSpline(u, q)(np.linspace(3, len(L) + 3, 3 * len(L) + 1))          # finer than the skin below, laid onto it
+            for i, x in enumerate(q): h, nn, _, _ = tree.find_nearest(Vector(x)); q[i] = np.array(h) + np.array(nn) * .0021
+            q = gaussian_filter1d(q[:-1], 1.0, axis=0, mode="wrap"); t, f = tube(np.vstack([q, q[:1]]), r, 5, caps=False); B.add(t, f, m=1)
         o = B.make(name, "YX_Dress", [mats["under"], mats["under_trim"]]); me = o.data
         # plain cloth: the front and back panels are shaded like one smooth drum, without any modelling below
-        V = get_co(me); N = np.empty(len(V) * 3, np.float32); me.vertex_normals.foreach_get("vector", N); N = N.reshape(-1, 3); D = np.c_[V[:, 0] / .115 ** 2, np.where(V[:, 1] + 1e-3 * N[:, 1] > .004, 1, -1) * np.maximum(np.abs(V[:, 1] - .004), .045 * st(.060, .020, np.abs(V[:, 0]))) / .085 ** 2, np.zeros(len(V))]; D /= np.linalg.norm(D, axis=1, keepdims=True); k = (st(1.060, .985, V[:, 2]) * .9)[:, None] if name.endswith("Shorts") else np.zeros((len(V), 1))
+        V = get_co(me); N = np.empty(len(V) * 3, np.float32); me.vertex_normals.foreach_get("vector", N); N = N.reshape(-1, 3); D = np.c_[V[:, 0] / .115 ** 2, np.where(np.where((np.abs(V[:, 0]) < .045) & (V[:, 2] < .935), N[:, 1], V[:, 1] - .004) > 0, 1, -1) * np.maximum(np.abs(V[:, 1] - .004), .045 * st(.060, .020, np.abs(V[:, 0]))) / .085 ** 2, np.zeros(len(V))]; D /= np.linalg.norm(D, axis=1, keepdims=True); k = (st(1.060, .985, V[:, 2]) * .9)[:, None] if name.endswith("Shorts") else np.zeros((len(V), 1))
         N = N * (1 - k) + D * k; me.normals_split_custom_set_from_vertices((N / np.linalg.norm(N, axis=1, keepdims=True)).tolist())
+    # the skin below lies 3 mm deeper: it can never show through, whatever the pose
+    if not skin.get("yx_inset"):
+        n = np.empty(len(S) * 3, np.float32); skin.vertices.foreach_get("normal", n); n = n.reshape(-1, 3); w = np.load(WORK + "/body_cache.npz")["warm"]; ph = np.degrees(np.abs(np.arctan2(S[:, 0], -(S[:, 1] + .030)))); a, b = leg(ph, S[:, 0], S[:, 1]), suit_top(ph); d = .0030 * st(.001, .012, S[:, 2] - a) * st(.001, .012, b - S[:, 2]) * (w < .4)
+        set_co(skin, S - n * d[:, None]); skin["yx_inset"] = 1

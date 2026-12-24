@@ -211,7 +211,7 @@ def skin(rig, C):
         elif n.startswith("YX_Under"): put(n, near(P))
         elif n == "YX_Choker": put(n, near(P, "neck", (V[:, 2] > 1.38) & (np.abs(V[:, 0]) < .06)) * 0 + head_w(P))
         elif n.startswith("YX_Stars_Choker"): m = (P[:, 2] < 1.434)[:, None]; put(n, np.where(m, Q.chain(P, C, ["choker_cross"], Q.one(len(P), "neck"), .05, -.5), head_w(P)), rigid=True)
-        elif n.startswith(("YX_Bodice", "YX_Piping_Bodice")): put(n, f_bodice(P), 3)
+        elif n.startswith(("YX_Bodice", "YX_Piping_Bodice")): put(n, f_bodice(P))
         elif n.startswith("YX_Belt"): put(n, torso(P), 6)
         elif n.startswith(("YX_Stars_Belt", "YX_Stars_CollarBrooch")): put(n, torso(P), rigid=True)
         elif n.startswith("YX_Bow_Tail"): put(n, Q.chain(P, C, ["bow_" + n[-1]], torso(P), .05))
