@@ -53,7 +53,7 @@ def wire(o, r):
 
 RIG_INK = (("#D0466E", "骨骼_身体"), ("#D08A2E", "骨骼_手指"), ("#7D6BD6", "骨骼_头发"), ("#2F9A8F", "骨骼_衣物"), ("#C0579F", "骨骼_发饰"))
 FACES = ("rest", "happy", "joy", "relaxed", "sad", "angry", "surprised", "blink", "blinkLeft", "blinkRight", "aa", "ih", "ou", "ee", "oh")
-MOTION = (("idle", "待机", 60, 20), ("wave_a", "挥手", 34, 8), ("wave_b", "挥手", 50, 8), ("bow", "行礼", 64, 20), ("bow_side", "行礼", 64, 90), ("bow_back", "行礼", 64, 180), ("talk_a", "说话", 46, 20), ("talk_b", "说话", 91, 20))
+MOTION = (("idle", "待机", 60, 20), ("wave_a", "挥手", 34, 8), ("wave_b", "挥手", 50, 8), ("bow", "行礼", 64, 20), ("bow_side", "行礼", 64, 90), ("bow_back", "行礼", 64, 180), ("talk_a", "说话", 46, 20), ("talk_b", "说话", 91, 20), ("turn_a", "转身", 43, 20), ("turn_b", "转身", 58, 20), ("turn_c", "转身", 73, 20), ("turn_d", "转身", 88, 20))
 
 
 def face(name=None):
@@ -65,7 +65,7 @@ def pose(clip=None, frame=1):
     rig = bpy.data.objects["YX_Rig"]; ad = rig.animation_data_create(); ad.action = bpy.data.actions[clip] if clip else None
     if clip: ad.action_slot = ad.action.slots[0]; bpy.context.scene.frame_set(frame)
     else:
-        for b in rig.pose.bones: b.rotation_quaternion = (1, 0, 0, 0)
+        for b in rig.pose.bones: b.rotation_quaternion = (1, 0, 0, 0); b.location = (0, 0, 0)
     bpy.context.view_layer.update()
 
 
@@ -108,14 +108,14 @@ def main(names):
             for y in (0, 32, 90, 180): snap(f"mannequin_{y}", y, 0, 0, .87, .62, 1.8, 2000)
             for y in (0, 32, 90): snap(f"mannequin_head_{y}", y, 0, 0, 1.52, .34, .34, 1100)
         elif n == "clay":                                                       # proportions: the plain base body
-            show(("YX_Body", "YX_Head", "YX_EyeWhite")); modifiers("YX_Outline", False); m, t = yx_mat.new_mat("YX_M_TmpClay"); d = t.n("ShaderNodeBsdfDiffuse"); d.inputs[0].default_value = yx_mat.srgb("#D9D2DC"); t.l(d.outputs[0], t.n("ShaderNodeOutputMaterial").inputs[0])
+            show(("YX_Body", "YX_Hand", "YX_Head", "YX_EyeWhite")); modifiers("YX_Outline", False); m, t = yx_mat.new_mat("YX_M_TmpClay"); d = t.n("ShaderNodeBsdfDiffuse"); d.inputs[0].default_value = yx_mat.srgb("#D9D2DC"); t.l(d.outputs[0], t.n("ShaderNodeOutputMaterial").inputs[0])
             vl = bpy.context.view_layer; vl.material_override = m; w = bpy.context.scene.world.node_tree.nodes; bg = next(q for q in w if q.type == "BACKGROUND"); lp = bpy.context.scene.world.node_tree; L = bpy.data.lights.new("YX_TmpSun", "SUN"); L.energy = 2.0; L.angle = .5; su = bpy.data.objects.new("YX_TmpSun", L); coll("YX_Tmp").objects.link(su); tr = bpy.context.scene.render
             bg.inputs[1].default_value = .62; global SPP; spp = SPP; SPP = 96
             for k, yaw in (("clay_front", 0), ("clay_side", 90), ("clay_back", 180)):
                 a = np.radians(yaw); v = np.array([-.55, -.75, .75]); su.rotation_euler = Vector((v[0] * np.cos(a) - v[1] * np.sin(a), v[0] * np.sin(a) + v[1] * np.cos(a), v[2])).to_track_quat("Z", "Y").to_euler(); snap(k, yaw, 0, 0, .87, .62, 1.8, 2000, transparent=True)
             bg.inputs[1].default_value = 1; SPP = spp; vl.material_override = None; bpy.data.objects.remove(su, do_unlink=True)
         elif n == "wire":
-            show(("YX_Head", "YX_Body", "YX_Eye", "YX_Iris")); modifiers("YX_Outline", False); bpy.context.scene["yx_open"] = 1.0; T = [wire(bpy.data.objects["YX_Head"], .00012), wire(bpy.data.objects["YX_Body"], .00014)]
+            show(("YX_Head", "YX_Body", "YX_Hand", "YX_Eye", "YX_Iris")); modifiers("YX_Outline", False); bpy.context.scene["yx_open"] = 1.0; T = [wire(bpy.data.objects["YX_Head"], .00012), wire(bpy.data.objects["YX_Body"], .00014)]
             snap("wire_face", 0, 0, 0, 1.553, .23, .25, 1500); snap("wire_face34", 48, 0, 0, 1.553, .25, .25, 1500); snap("wire_hand", 30, .23, 0, .86, .16, .20, 1200); bpy.data.objects.remove(T.pop(), do_unlink=True)
             show(("YX_Bodice", "YX_Collar", "YX_Skirt", "YX_Belt", "YX_SleeveTier", "YX_TmpNone")); T += [wire(bpy.data.objects[k], .00016) for k in ("YX_Bodice", "YX_Collar", "YX_Skirt", "YX_Belt1", "YX_Belt2", "YX_SleeveTierA_L", "YX_SleeveTierA_R", "YX_SleeveTierB_L", "YX_SleeveTierB_R")]; bpy.data.objects["YX_CollarBand"].hide_render = True; snap("wire_dress", 14, 0, 0, 1.12, .52, .56, 1500)
             for o in T: bpy.data.objects.remove(o, do_unlink=True)

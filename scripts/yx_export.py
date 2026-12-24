@@ -18,7 +18,7 @@ PBR = {"Gold": ("#C6B49E", .60, .36, .16), "GoldBorder": ("#D6C8B4", .50, .40, .
 TEXS = {"Skin_Head": "T_YX_Skin_Head.png", "MouthInside": "T_YX_Skin_Head.png", "Skin_Body": "T_YX_Skin_Body.png", "EyeWhite": "T_YX_EyeWhite.png", "Iris": "T_YX_Iris.png", "Lash": "T_YX_Lash.png", "Hair": "T_YX_Hair_RT.png", "Petal": "T_YX_Petal.png",
         "ClothWhite": "T_YX_Cloth_White.png", "ClothBodice": "T_YX_Bodice.png", "ClothCollar": "T_YX_Collar.png", "ClothSkirt": "T_YX_Skirt.png", "ClothSleeve": "T_YX_Sleeve.png", "ClothTrain": "T_YX_Train.png", "Lining": "T_YX_Cloth_Dark.png", "Ribbon": "T_YX_Ribbon.png", "BootLeather": "T_YX_Boot.png"}
 from yx_parts import PARTS
-_SUB = {"Body": (("Head", ("Head",)), ("Face", ("Eye", "Iris", "Lash", "Brow", "Teeth", "Tongue")), ("Body", ("Body", "Under"))), "Hair": (("Hair_Front", ("Hair_L01", "Hair_L02", "Hair_L03", "Hair_L06")), ("Hair_Back", ("Hair_L04", "Hair_L05", "Hair_L08")))}
+_SUB = {"Body": (("Head", ("Head",)), ("Face", ("Eye", "Iris", "Lash", "Brow", "Teeth", "Tongue")), ("Body", ("Body", "Hand", "Under"))), "Hair": (("Hair_Front", ("Hair_L01", "Hair_L02", "Hair_L03", "Hair_L06")), ("Hair_Back", ("Hair_L04", "Hair_L05", "Hair_L08")))}
 GROUPS = {}                                                                     # one mesh per garment (yx_parts), so that every piece can be taken off at runtime
 for _k, _n, _pre in PARTS:
     for _g, _p in _SUB.get(_k, ((_k, tuple(q[3:] for q in _pre)),)): GROUPS[_g] = _p
@@ -60,7 +60,7 @@ def mat(key, fbx=False):
     t.l(lp.outputs["Is Camera Ray"], mx.inputs[0]); t.l(tr.outputs[0], mx.inputs[1]); t.l(e.outputs[0], mx.inputs[2]); sh = mx.outputs[0]
     if key == "Lash":
         m2 = t.n("ShaderNodeMixShader"); t2 = t.n("ShaderNodeBsdfTransparent"); t.l(im.outputs[1], m2.inputs[0]); t.l(t2.outputs[0], m2.inputs[1]); t.l(sh, m2.inputs[2]); sh = m2.outputs[0]; m.surface_render_method = "DITHERED"
-    m.use_backface_culling = key in ("Skin_Head", "Skin_Body", "Hair"); t.l(sh, o.inputs[0]); return m
+    m.use_backface_culling = key in ("Skin_Head", "Skin_Body", "Hair") or key not in OPEN; t.l(sh, o.inputs[0]); return m
 
 
 def baked_light(me, keys, opened=False):
@@ -83,10 +83,26 @@ def baked_light(me, keys, opened=False):
     return C
 
 
+def open_materials(src):
+    """Materials that are used on open sheets.  All others belong to closed, double walled cloth: only the wall that faces the viewer is drawn, so
+    the inner wall cannot show through when a fold is squeezed in motion."""
+    out = set()
+    for o in src:
+        me = o.data; e = np.empty(len(me.loops), np.int32); me.loops.foreach_get("edge_index", e); n = np.bincount(e, minlength=len(me.edges)); s = np.empty(len(me.polygons), np.int32); me.polygons.foreach_get("loop_start", s); mi = np.empty(len(me.polygons), np.int32); me.polygons.foreach_get("material_index", mi); b = n[e] == 1
+        f = np.add.reduceat(b.astype(int), s) > 0
+        for k in np.unique(mi[f]):
+            if (f & (mi == k)).sum() > 4 and me.materials[k]: out.add(me.materials[k].name.replace("YX_M_", ""))
+    return out
+
+
+OPEN = set()
+
+
 def build():
     """Copies of all meshes (weights, shape keys, custom normals kept), joined to one mesh per garment and bound to the rig."""
     C = coll("YX_EXPORT_TMP"); made = []; tris = 0; hair_sheet(); rig = bpy.data.objects["YX_Rig"]; bones = {b.name for b in rig.data.bones}
     src = [q for q in bpy.data.objects if q.name.startswith("YX_") and q.type == "MESH" and q.users_collection and q.users_collection[0].name != "YX_EXPORT_TMP"]
+    OPEN.clear(); OPEN.update(open_materials(src)); print("open sheets", sorted(OPEN))
     for o in src:
         q = o.copy(); q.data = me = o.data.copy(); q.name = "R_" + o.name[3:]; C.objects.link(q); q.parent = None; q.hide_render = q.hide_viewport = False; made.append(q); keys = [m.name.replace("YX_M_", "") if m else "ClothEdge" for m in me.materials]
         for m in list(q.modifiers): q.modifiers.remove(m)

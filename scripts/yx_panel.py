@@ -106,7 +106,7 @@ class YX_OT_clip(bpy.types.Operator):
             if ctx.screen and not play: bpy.ops.screen.animation_play()
         else:
             if play: bpy.ops.screen.animation_cancel(restore_frame=False)
-            for b in rig.pose.bones: b.rotation_quaternion = (1, 0, 0, 0)
+            for b in rig.pose.bones: b.rotation_quaternion = (1, 0, 0, 0); b.location = (0, 0, 0)
         return {"FINISHED"}
 
 
@@ -115,7 +115,7 @@ class YX_PT_face(bpy.types.Panel):
 
     def draw(self, ctx):
         r = self.layout.row(align=True)
-        for n in ("待机", "挥手", "行礼", "说话"): r.operator("yx.clip", text=n).name = n
+        for n in ("待机", "挥手", "行礼", "说话", "转身"): r.operator("yx.clip", text=n).name = n
         self.layout.operator("yx.clip", text="静止").name = ""; c = self.layout.column(align=True)
         for n, _ in FACE: c.prop(ctx.scene, "yx_f_" + n, slider=True)
         self.layout.operator("yx.face")

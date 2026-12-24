@@ -325,7 +325,7 @@ def build(mats):
     O += both("YX_SleeveTierA", t1, (W, mats["white_in"], E), thick=.0014, closed=True, out=1); O += both("YX_SleeveTierB", t2, (W, mats["white_in"], E), thick=.0014, closed=True, out=1)
     SURF["side"] = sp; O += both("YX_TrainSide", sp, (mats["train"], D, E), thick=.0018, out=-1); [facing(o, mats["white_in"]) for o in O[-2:]]
     SURF["overlay"] = ov; O += both("YX_TrainOverlay", ov, (W, mats["white_in"], E), thick=.0014, out=-1)
-    bp = clear_of(back_panel_grid(), [(sk, True)], gap=.0060, axis=WAIST, closed=False); SURF["back"] = bp; O.append(shell("YX_TrainBack", bp, COL, (mats["train"], D, E), thick=.0018, out=1))
+    bp = clear_of(back_panel_grid(), [(sk, True)], gap=.0090, axis=WAIST, closed=False); SURF["back"] = bp; O.append(shell("YX_TrainBack", bp, COL, (mats["train"], D, E), thick=.0018, out=1))
     lg = lining_grid(); SURF["lining"] = lg; O += both("YX_TrainLining", lg, (D, D, D), thick=.0014, out=-1)
     pg = clear_of(petticoat_grid(), tree=B.t, axis=WAIST, gap=.0045, closed=False); SURF["petti"] = pg; O.append(shell("YX_Petticoat", pg, COL, (mats["white_in"], mats["petti"], E), thick=.0012, out=1))
     st = streamer_grid(); SURF["streamer"] = st; O += both("YX_Streamer", st, (W, W, E), thick=.0012, out=1)
