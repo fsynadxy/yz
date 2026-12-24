@@ -128,7 +128,7 @@ def s9():
 
 
 def s10():
-    w = Image.open(os.environ.get("YX_WEB", R + "/_work/web.png")).convert("RGB"); save(sheet(10, "实时版核对", "三角面 323,638，按衣物分成 14 个网格，可逐件开关；glTF 官方校验 0 错误 0 警告。左：网页预览里的实时版，浏览器实际画面（待机动作中的一帧，微笑）。右：Blender 母版。", [[(w, "实时版 GLB · three.js"), (view("CAM_KV_Portrait"), "母版 · Blender")]], 1300), "10_实时版核对")
+    w = Image.open(os.environ.get("YX_WEB", R + "/_work/web.png")).convert("RGB"); save(sheet(10, "实时版核对", "三角面 328,894，按衣物分成 14 个网格，可逐件开关；glTF 官方校验 0 错误 0 警告。左：网页预览里的实时版，浏览器实际画面（待机动作中的一帧，微笑）。右：Blender 母版。", [[(w, "实时版 GLB · three.js"), (view("CAM_KV_Portrait"), "母版 · Blender")]], 1300), "10_实时版核对")
 
 
 def s11():
@@ -157,7 +157,7 @@ def s14():
 def s15():
     def bones(k): a = paper(view("rig_" + k)); a = Image.blend(a, Image.new("RGB", a.size, (255, 255, 255)), .45).convert("RGBA"); return Image.alpha_composite(a, view("rigb_" + k).convert("RGBA")).convert("RGB")
     M = (("idle", "待机"), ("wave_a", "挥手"), ("wave_b", "挥手"), ("talk_a", "说话"), ("talk_b", "说话"), ("bow", "行礼"), ("bow_side", "行礼 左侧"), ("bow_back", "行礼 背面"))
-    save(sheet(15, "骨骼与动作", "223 根骨骼：人形 54 根（红，手指为橙），头发（紫）、衣物（绿）、发饰（粉）169 根。动作里的头发、袖子和裙摆由弹簧模拟，画面为 Blender 直接渲染。", [[(bones(k), "骨骼 " + t) for k, t in (("front", "正面"), ("left", "左侧"), ("back", "背面"))] + [(view("motion_" + k), "模型 " + t) for k, t in M[:1]], [(view("motion_" + k), "模型 " + t) for k, t in M[1:4]] + [(view("motion_talk_b"), "模型 说话")], [(view("motion_" + k), "模型 " + t) for k, t in M[5:]]], 1300), "15_骨骼与动作")
+    save(sheet(15, "骨骼与动作", "骨骼：人形 54 根（红，手指为橙），头发（紫）、衣物（绿）、发饰（粉）由物理驱动。动作里的头发、袖子和裙摆由 XPBD 物理解算，画面为 Blender 直接渲染。", [[(bones(k), "骨骼 " + t) for k, t in (("front", "正面"), ("left", "左侧"), ("back", "背面"))] + [(view("motion_" + k), "模型 " + t) for k, t in M[:1]], [(view("motion_" + k), "模型 " + t) for k, t in M[1:4]] + [(view("motion_talk_b"), "模型 说话")], [(view("motion_" + k), "模型 " + t) for k, t in M[5:]], [(view("motion_turn_" + k), "模型 转身 " + t) for k, t in zip("abcd", "一二三四")]], 1300), "15_骨骼与动作")
 
 
 if __name__ == "__main__":
