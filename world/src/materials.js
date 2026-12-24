@@ -23,7 +23,7 @@ export function solid(U, T, {soft = true, sway = false, mirror = false, side = T
     fragmentShader: HEAD + FOG + LIGHT + /* glsl */`
       uniform mediump sampler2DArray uTiles; uniform sampler2D uFloorAO; flat varying float vLayer, vKind; varying vec3 vN, vP; varying vec4 vCol; varying vec2 vUv, vAux;
       void main(){
-        vec3 N = normalize(vN), V = normalize(cameraPosition - vP), t = texture(uTiles, vec3(vUv, vLayer)).rgb * 2.; if (!gl_FrontFacing) N = -N; float k = vKind, lit, lamp = vAux.x, edge = vAux.y, br = texture(uNoise, vUv * 1.7).b; vec3 alb = vCol.rgb * t, c; float ao = vCol.a; if (vLayer == 2. || vLayer == 4. || vLayer == 6.) ao *= texture(uFloorAO, (vP.xz - FLOOR.xy) / FLOOR.zw).r;
+        vec3 N = normalize(vN + vec3(0., 1e-5, 0.)), V = normalize(cameraPosition - vP), t = texture(uTiles, vec3(vUv, vLayer)).rgb * 2.; if (!gl_FrontFacing) N = -N; float k = vKind, lit, lamp = vAux.x, edge = vAux.y, br = texture(uNoise, vUv * 1.7).b; vec3 alb = vCol.rgb * t, c; float ao = vCol.a; if (vLayer == 2. || vLayer == 4. || vLayer == 6.) ao *= texture(uFloorAO, (vP.xz - FLOOR.xy) / FLOOR.zw).r;
         if (k > 3.5) { c = vCol.rgb * mix(.84, 1.9, uGlow) * mix(.9, 1.06, br); }                        // lamps
         else {
           c = lightUp(alb, vP, N, ao, lamp, 0., lit);
