@@ -1,6 +1,9 @@
-// 头发、布料和坠饰的物理。原样取自 tools/viewer/physics.js（角色那边维护），只多了一处：地板。
-// 原版的地板固定在高度 0；这里是一块可以移动和倾斜的平面 floor = [高度, x 方向坡度, y 方向坡度]，每帧放到她脚下，台阶和斜坡上外摆才不会悬空或陷进地里。
-// 更新时重新复制那个文件，再改 constructor 里的 this.floor 和 step() 里标着「floor」的两行。坐标 z 向上。
+// 头发、布料和坠饰的物理。取自 tools/viewer/physics.js（角色那边维护），坐标 z 向上。原版只在原地做动作时用；要在地图里走、跑、跳，多改了四处，代码里用同一个词标出：
+// floor   地板。原版固定在高度 0；这里是一块会移动和倾斜的平面 [高度, x 方向坡度, y 方向坡度]，每帧放到她脚下。
+// outer   外摆永远在短裙外侧。原版只看离哪边近，跑起来外摆会被短裙一会儿往外推、一会儿往里推，翻边的瞬间就是突跳。
+// calm    外摆被身体或地板推开时不获得速度，靠近腰部的接触逐渐生效。原版会一直弹跳。
+// steady  布条绕自己轴的转角是连续的。原版在相邻两条布交叉时会在一帧里翻面。
+// 更新时重新复制那个文件，再把这四处加回去；dev/motion.mjs 会量出有没有漏掉。
 const G = 9.81, F = n => new Float64Array(n);
 
 export class Physics {
@@ -19,7 +22,7 @@ export class Physics {
     const T = D.threads.flat(); this.nt = T.length; this.ti = new Int16Array(this.nt); this.tj = new Int16Array(this.nt); this.tl = F(this.nt); this.ts = F(this.nt); this.tc = F(this.nt); T.forEach(([i, j, s, c], k) => { this.ti[k] = i; this.tj[k] = j; this.ts[k] = s; this.tc[k] = c; this.tl[k] = Math.hypot(this.t0[3 * i] - this.t0[3 * j], this.t0[3 * i + 1] - this.t0[3 * j + 1], this.t0[3 * i + 2] - this.t0[3 * j + 2]); });
     // colliders: end points bound to bones (body bones first, then physics bones)
     const P = D.pts, C = D.caps, np = this.np = P.length, m = this.m = C.length; this.p0 = F(3 * np); this.pr = F(np); this.wi = new Int16Array(4 * np); this.ww = F(4 * np); for (const k of ['cA', 'cB', 'cP', 'cN', 'cD']) this[k] = F(3 * np); this.ca = new Int16Array(m); this.cb = new Int16Array(m); this.kind = C.map(c => c[2]);
-    P.forEach((q, i) => { this.p0.set(q.slice(0, 3), 3 * i); this.pr[i] = q[3]; const w = q[4]; let s = 0; for (let k = 1; k < w.length; k += 2) s += w[k]; for (let k = 0; k < w.length; k += 2) { const b = w[k]; this.wi[4 * i + k / 2] = bi[b] === undefined ? nb + ix[b] : bi[b]; this.ww[4 * i + k / 2] = w[k + 1] / s; } }); this.cn0 = F(3 * m); this.sn = F(3 * m); this.sheet = new Uint8Array(m); this.hair = new Uint8Array(n); B.forEach((b, i) => { this.hair[i] = /^(hair|acc)_/.test(b[0]) ? 1 : 0; }); C.forEach((c, j) => { this.ca[j] = c[0]; this.cb[j] = c[1]; if (c.length > 3) { this.sheet[j] = 1; this.cn0.set(c.slice(3, 6), 3 * j); } });
+    P.forEach((q, i) => { this.p0.set(q.slice(0, 3), 3 * i); this.pr[i] = q[3]; const w = q[4]; let s = 0; for (let k = 1; k < w.length; k += 2) s += w[k]; for (let k = 0; k < w.length; k += 2) { const b = w[k]; this.wi[4 * i + k / 2] = bi[b] === undefined ? nb + ix[b] : bi[b]; this.ww[4 * i + k / 2] = w[k + 1] / s; } }); this.cn0 = F(3 * m); this.sn = F(3 * m); this.sheet = new Uint8Array(m); this.hair = new Uint8Array(n); B.forEach((b, i) => { this.hair[i] = /^(hair|acc)_/.test(b[0]) ? 1 : 0; }); this.worn = B.map(b => /^(train|streamer)_/.test(b[0])); this.under = C.map(c => c[2] === 'skirt'); this.waist = B.map((b, i) => i).filter(i => /^skirt_/.test(B[i][0]) && this.par[i] < 0);          /* outer: the train is worn over the skirt */ C.forEach((c, j) => { this.ca[j] = c[0]; this.cb[j] = c[1]; if (c.length > 3) { this.sheet[j] = 1; this.cn0.set(c.slice(3, 6), 3 * j); } });
     // pairs of link and collider that may touch; nothing pushes in the modelled pose, a link that starts deep in a collider ignores it
     const L = [], S = [], off = this.off = new Int32Array(n + 1); this.box = F(6 * m); this.sph = F(4 * m); const c = this.c = F(12);
     for (let i = 0; i < n; i++) { const kinds = B[i][9].split(' '); for (let j = 0; j < m; j++) if (kinds.includes(this.kind[j]) && this.sameSide(i, j)) { const a = 3 * this.ca[j], b = 3 * this.cb[j]; this.near(this.h0, 3 * i, this.t0, 3 * i, this.p0, a, this.p0, b); const need = this.pr[this.ca[j]] * (1 - c[1]) + this.pr[this.cb[j]] * c[1] + this.rad[i], v = this.cn0, d = this.sheet[j] && c[3] * v[3 * j] + c[4] * v[3 * j + 1] + c[5] * v[3 * j + 2] < 0 ? -c[2] : c[2], sub = Math.max(need - d + 8e-4, 0); if (sub < .55 * need) { L.push(j); S.push(sub); } } off[i + 1] = L.length; }
@@ -73,7 +76,7 @@ export class Physics {
   }
 
   step(s) {
-    const {n, h, it, x, p, v, q, o, par, anc, h0, t0, dir, gap, len, kb, fric, drag, wind, mu, cl, sl, rad, f, aH, phase, qA, qB, oA, oB, qS, oS, nb, c, np, cA, cB, cP, cN, cD, ca, cb, pr, off, act, na, pj, ps, gust, windk, gp, sheet, sn, hair, floor} = this;          // floor
+    const {n, h, it, x, p, v, q, o, par, anc, h0, t0, dir, gap, len, kb, fric, drag, wind, mu, cl, sl, rad, f, aH, phase, qA, qB, oA, oB, qS, oS, nb, c, np, cA, cB, cP, cN, cD, ca, cb, pr, off, act, na, pj, ps, gust, windk, gp, sheet, sn, hair, floor, worn, under, waist} = this;          // floor
     for (let b = 0; b < nb; b++) {                                               // body between the last two poses
       const e = 4 * b, g = 3 * b, sg = qA[e] * qB[e] + qA[e + 1] * qB[e + 1] + qA[e + 2] * qB[e + 2] + qA[e + 3] * qB[e + 3] < 0 ? -1 : 1, r = 1 - s; let l = 0; for (let k = 0; k < 4; k++) { const w = qA[e + k] * r + sg * qB[e + k] * s; qS[e + k] = w; l += w * w; } l = 1 / Math.sqrt(l); for (let k = 0; k < 4; k++) qS[e + k] *= l; for (let k = 0; k < 3; k++) oS[g + k] = oA[g + k] * r + oB[g + k] * s;
     }
@@ -86,6 +89,7 @@ export class Physics {
       if (l > 81) { l = 9 / Math.sqrt(l); v[j] *= l; v[j + 1] *= l; v[j + 2] *= l; }
     }
     for (let j = 0; j < 3 * n; j++) { p[j] = x[j]; x[j] += v[j] * h; } for (let k = 0; k < 3 * np; k++) { const w = cA[k] + (cB[k] - cA[k]) * s; cD[k] = w - cP[k]; cN[k] = cP[k] = w; } this.fresh = false;
+    let wx = 0, wy = 0, wz = 0; for (const i of waist) { wx += aH[3 * i]; wy += aH[3 * i + 1]; wz += aH[3 * i + 2]; } wx /= waist.length; wy /= waist.length; wz /= waist.length; rot(qS, 4 * this.hips, UP, 0, tmp, 0); const ax = tmp[0], ay = tmp[1], az = tmp[2];          // outer: middle of the waist and its axis
     for (let r = 0; r < it; r++) {
       for (let i = 0; i < n; i++) {                                              // bending and length, from the root to the tip
         const j = 3 * i, g = par[i], root = g < 0; let hx, hy, hz, Q = q, e = 4 * g; if (root) { hx = aH[j]; hy = aH[j + 1]; hz = aH[j + 2]; Q = qS; e = 4 * anc[i]; } else { hx = x[3 * g]; hy = x[3 * g + 1]; hz = x[3 * g + 2]; if (gp[i]) { rot(q, e, gap, j, tmp, 0); hx += tmp[0]; hy += tmp[1]; hz += tmp[2]; } }
@@ -97,15 +101,21 @@ export class Physics {
       for (let k = 0; k < this.nt; k++) { const a = 3 * this.ti[k], b = 3 * this.tj[k], dx = x[a] - x[b], dy = x[a + 1] - x[b + 1], dz = x[a + 2] - x[b + 2], l = Math.sqrt(dx * dx + dy * dy + dz * dz), e = l - this.tl[k], w = (e > 0 ? this.ts[k] : this.tc[k]) * e / (l > 1e-9 ? l : 1e-9) * .5; x[a] -= dx * w; x[a + 1] -= dy * w; x[a + 2] -= dz * w; x[b] += dx * w; x[b + 1] += dy * w; x[b + 2] += dz * w; }
       for (let i = 0; i < n; i++) {                                              // contact: the deepest collider of every link, then the floor
         const j = 3 * i, g = 3 * par[i], root = g < 0, H = root ? aH : x, hh = root ? j : g; let best = 0, bs = 0, bu = 0, bd = 0, bj = -1, nx = 0, ny = 0, nz = 0, sd = .07, sj = -1, sin = false, su = 0, ss = 0, sl_ = 0;
-        for (let k = off[i], e = k + na[i]; k < e; k++) { const l = act[k], m = pj[l], A = ca[m], B = cb[m]; this.near(H, hh, x, j, cN, 3 * A, cN, 3 * B); const dep = pr[A] * (1 - c[1]) + pr[B] * c[1] + rad[i] - ps[l] - c[2]; if (hair[i] && sheet[m]) { const sid = c[3] * sn[3 * m] + c[4] * sn[3 * m + 1] + c[5] * sn[3 * m + 2], inside = sid < 0; if (c[2] < sd) { sd = c[2]; const e = pr[A] + .02; sin = inside && sd * sd - sid * sid < e * e; if (sin) { sj = m; ss = c[0]; su = c[1]; sl_ = l; } } if (inside) continue; } if (dep > best) { best = dep; bj = m; bs = c[0]; bu = c[1]; bd = c[2]; nx = c[3]; ny = c[4]; nz = c[5]; } }
+        for (let k = off[i], e = k + na[i]; k < e; k++) { const l = act[k], m = pj[l], A = ca[m], B = cb[m]; this.near(H, hh, x, j, cN, 3 * A, cN, 3 * B); if (root && worn[i] && c[0] <= .12) continue; /* calm */
+          if (worn[i] && under[m]) {                                              // outer: the skirt always pushes the train outwards, also when it has slipped inside. Otherwise it jumps from one side to the other
+            const u = c[1], v = 1 - u, qx = cN[3 * A] * v + cN[3 * B] * u - wx, qy = cN[3 * A + 1] * v + cN[3 * B + 1] * u - wy, qz = cN[3 * A + 2] * v + cN[3 * B + 2] * u - wz, f = qx * ax + qy * ay + qz * az; let ox = qx - f * ax, oy = qy - f * ay, oz = qz - f * az; const ol = 1 / Math.max(Math.hypot(ox, oy, oz), 1e-6); ox *= ol; oy *= ol; oz *= ol;
+            const sid = c[3] * ox + c[4] * oy + c[5] * oz, R = pr[A] * v + pr[B] * u, side = Math.sqrt(Math.max(c[2] * c[2] - sid * sid, 0)); if (side > R + rad[i]) continue; const dep = Math.sqrt((R + rad[i]) ** 2 - side * side) - ps[l] - sid; if (dep > best) { best = dep; bj = m; bs = c[0]; bu = u; bd = 1; nx = ox; ny = oy; nz = oz; } continue;
+          }
+          const dep = pr[A] * (1 - c[1]) + pr[B] * c[1] + rad[i] - ps[l] - c[2]; if (hair[i] && sheet[m]) { const sid = c[3] * sn[3 * m] + c[4] * sn[3 * m + 1] + c[5] * sn[3 * m + 2], inside = sid < 0; if (c[2] < sd) { sd = c[2]; const e = pr[A] + .02; sin = inside && sd * sd - sid * sid < e * e; if (sin) { sj = m; ss = c[0]; su = c[1]; sl_ = l; } } if (inside) continue; } if (dep > best) { best = dep; bj = m; bs = c[0]; bu = c[1]; bd = c[2]; nx = c[3]; ny = c[4]; nz = c[5]; } }
         if (sin) { bj = sj; bs = ss; bu = su; bd = 1; nx = sn[3 * sj]; ny = sn[3 * sj + 1]; nz = sn[3 * sj + 2]; best = sd + pr[ca[sj]] * (1 - su) + pr[cb[sj]] * su + rad[i] - ps[sl_]; }          // behind the nearest surface piece: inside of the figure
         if (bj >= 0 && (!root || bs > .12)) {
-          const l = 1 / Math.max(bd, 1e-6), bx = bs, bh = root ? 0 : 1 - bs, w = Math.max(bx * bx + bh * bh, .02), lam = Math.min(best, .02) / w, A = 3 * ca[bj], B = 3 * cb[bj]; nx *= l; ny *= l; nz *= l;
+          const l = 1 / Math.max(bd, 1e-6), bx = bs, bh = root ? 0 : 1 - bs, w = Math.max(bx * bx + bh * bh, .02), lam = Math.min(best, .02) / w * (root && worn[i] ? Math.min(1, (bs - .12) / .38) : 1) /* calm */, A = 3 * ca[bj], B = 3 * cb[bj]; nx *= l; ny *= l; nz *= l;
           let rx = bx * (x[j] - p[j]), ry = bx * (x[j + 1] - p[j + 1]), rz = bx * (x[j + 2] - p[j + 2]); if (!root) { rx += bh * (x[g] - p[g]); ry += bh * (x[g + 1] - p[g + 1]); rz += bh * (x[g + 2] - p[g + 2]); } const z = bx + bh, iu = 1 - bu; rx -= (cD[A] * iu + cD[B] * bu) * z; ry -= (cD[A + 1] * iu + cD[B + 1] * bu) * z; rz -= (cD[A + 2] * iu + cD[B + 2] * bu) * z;
-          const rn = rx * nx + ry * ny + rz * nz; rx -= rn * nx; ry -= rn * ny; rz -= rn * nz; const lt = Math.sqrt(rx * rx + ry * ry + rz * rz), fr = Math.min(1, mu[i] * best / Math.max(lt, 1e-9)) / w, mx = nx * lam - rx * fr, my = ny * lam - ry * fr, mz = nz * lam - rz * fr; x[j] += mx * bx; x[j + 1] += my * bx; x[j + 2] += mz * bx; if (!root) { x[g] += mx * bh; x[g + 1] += my * bh; x[g + 2] += mz * bh; }
+          const rn = rx * nx + ry * ny + rz * nz, up = (rn + lam * w) / w; rx -= rn * nx; ry -= rn * ny; rz -= rn * nz; const lt = Math.sqrt(rx * rx + ry * ry + rz * rz), fr = Math.min(1, mu[i] * best / Math.max(lt, 1e-9)) / w, mx = nx * lam - rx * fr, my = ny * lam - ry * fr, mz = nz * lam - rz * fr; x[j] += mx * bx; x[j + 1] += my * bx; x[j + 2] += mz * bx; if (!root) { x[g] += mx * bh; x[g + 1] += my * bh; x[g + 2] += mz * bh; }
+          if (up > 0 && worn[i]) for (let a = 0; a < 3; a++) { const e = up * (a ? a > 1 ? nz : ny : nx); p[j + a] += e * bx; if (!root) p[g + a] += e * bh; }          // calm: being pushed out of the body gives the train no speed away from it, otherwise it bounces on skirt and legs and never rests
           if (sin) for (let a = 0; a < 3; a++) { const e = lam * (a ? a > 1 ? nz : ny : nx); p[j + a] += e * bx; if (!root) p[g + a] += e * bh; }          // getting out of the body gives no speed
         }
-        const fz = floor[0] + floor[1] * x[j] + floor[2] * x[j + 1] + .012; if (x[j + 2] < fz) { x[j + 2] = fz; x[j] -= (x[j] - p[j]) * .25; x[j + 1] -= (x[j + 1] - p[j + 1]) * .25; }          // floor
+        const fz = floor[0] + floor[1] * x[j] + floor[2] * x[j + 1] + .012; if (x[j + 2] < fz) { x[j + 2] += Math.min(fz - x[j + 2], .008); if (p[j + 2] < x[j + 2]) p[j + 2] = x[j + 2]; x[j] -= (x[j] - p[j]) * .25; x[j + 1] -= (x[j + 1] - p[j + 1]) * .25; }          // floor; calm: lifts gently and without speed, a hem that cannot bend any further would be thrown about
       }
     }
     for (let i = 0; i < n; i++) {                                                // exact lengths, bend limit, final orientation
@@ -132,13 +142,14 @@ export class Physics {
     for (let k = 0; k < tw.length / 3; k++) {
       const i = tw[3 * k], a = 3 * tw[3 * k + 1], b = 3 * tw[3 * k + 2]; rot(qo, 4 * i, dir, 3 * i, tmp, 0); const nx = tmp[0], ny = tmp[1], nz = tmp[2]; rot(qo, 4 * i, ts0, 3 * k, tmp, 0); let sx = xo[b] - xo[a], sy = xo[b + 1] - xo[a + 1], sz = xo[b + 2] - xo[a + 2], u = sx * nx + sy * ny + sz * nz; sx -= u * nx; sy -= u * ny; sz -= u * nz;
       let tx = tmp[0], ty = tmp[1], tz = tmp[2]; u = tx * nx + ty * ny + tz * nz; tx -= u * nx; ty -= u * ny; tz -= u * nz; const L = Math.hypot(ts0[3 * k], ts0[3 * k + 1], ts0[3 * k + 2]), m = Math.min(Math.sqrt(sx * sx + sy * sy + sz * sz), Math.sqrt(tx * tx + ty * ty + tz * tz)), cr = (ty * sz - tz * sy) * nx + (tz * sx - tx * sz) * ny + (tx * sy - ty * sx) * nz;
-      const h = Math.atan2(cr, tx * sx + ty * sy + tz * sz) * clamp(m / (.25 * L) - .4) / 2, w = Math.sin(h); mul(nx * w, ny * w, nz * w, Math.cos(h), qo, 4 * i, qt, 4 * i);
+      const h = Math.atan2(cr, Math.abs(tx * sx + ty * sy + tz * sz)) * clamp(m / (.25 * L) - .4) / 2,          /* steady: grows to a quarter turn and back to none when the neighbours change sides. Up to half a turn it would jump from one face of the cloth to the other */
+        w = Math.sin(h); mul(nx * w, ny * w, nz * w, Math.cos(h), qo, 4 * i, qt, 4 * i);
     }
   }
 }
 
 // ---- small helpers on flat arrays; quaternions x y z w
-const tmp = F(8), hit = new Uint8Array(2048), reach = F(2048), clamp = v => v < 0 ? 0 : v > 1 ? 1 : v;
+const UP = Float64Array.of(0, 0, 1), tmp = F(8), hit = new Uint8Array(2048), reach = F(2048), clamp = v => v < 0 ? 0 : v > 1 ? 1 : v;
 function rot(Q, e, V, i, O, k) { const x = Q[e], y = Q[e + 1], z = Q[e + 2], w = Q[e + 3], a = V[i], b = V[i + 1], c = V[i + 2], tx = 2 * (y * c - z * b), ty = 2 * (z * a - x * c), tz = 2 * (x * b - y * a); O[k] = a + w * tx + y * tz - z * ty; O[k + 1] = b + w * ty + z * tx - x * tz; O[k + 2] = c + w * tz + x * ty - y * tx; }
 function mul(ax, ay, az, aw, Q, e, O, k) { const x = Q[e], y = Q[e + 1], z = Q[e + 2], w = Q[e + 3], X = aw * x + ax * w + ay * z - az * y, Y = aw * y - ax * z + ay * w + az * x, Z = aw * z + ax * y - ay * x + az * w, W = aw * w - ax * x - ay * y - az * z, l = 1 / Math.sqrt(X * X + Y * Y + Z * Z + W * W); O[k] = X * l; O[k + 1] = Y * l; O[k + 2] = Z * l; O[k + 3] = W * l; }
 function turn(ax, ay, az, bx, by, bz, Q, e, O, k) { const l = 1 / Math.max(Math.sqrt(bx * bx + by * by + bz * bz), 1e-12); bx *= l; by *= l; bz *= l; const w = 1 + Math.max(ax * bx + ay * by + az * bz, -.9999); mul(ay * bz - az * by, az * bx - ax * bz, ax * by - ay * bx, w, Q, e, O, k); }          // shortest turn a -> b, then on top of Q

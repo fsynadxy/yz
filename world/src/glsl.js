@@ -30,9 +30,9 @@ uniform highp sampler2DShadow uShadow; uniform mat4 uShadowM; uniform vec4 uActo
 #ifdef CARD
 varying float vShade;
 #endif
-float castShadow(vec3 P, vec3 N){
+float castShadow(vec3 P, vec3 N, float w){
   vec3 s = (uShadowM * vec4(P + N * .07, 1.)).xyz; if (s.x < .002 || s.y < .002 || s.x > .998 || s.y > .998 || s.z > .999) return 1.;
-  float n = texture(uNoise, P.xz * .31 + P.y * .23).b - .5; vec2 r = vec2(.00052, .00036); s.xy += n * r * 3.4; s.z -= .0006;          // dry brush at the edge of every shadow
+  float n = w * 1.1 + (texture(uNoise, P.xz * .31 + P.y * .23).b - .5) * .16; vec2 r = vec2(.00052, .00036); s.xy += n * r * 3.4; s.z -= .0006;          // the edge of every shadow wanders a little, with a trace of dry brush. w: slow noise, -.5 to .5
   #ifdef SOFT
   float q = texture(uShadow, s) * 2.; q += texture(uShadow, s + vec3(r.x, r.y * .5, 0.)) + texture(uShadow, s + vec3(-r.x, -r.y * .5, 0.)) + texture(uShadow, s + vec3(-r.x * .5, r.y, 0.)) + texture(uShadow, s + vec3(r.x * .5, -r.y, 0.)); q /= 6.;
   #else
@@ -58,7 +58,7 @@ vec3 lightUp(vec3 alb, vec3 P, vec3 N, float ao, float lamp, float wrap, out flo
   #ifdef CARD
   lit *= vShade;
   #else
-  if (lit > .001) lit *= castShadow(P, N);
+  if (lit > .001) lit *= castShadow(P, N, n);
   #endif
   vec3 amb = mix(uAmbDn, uAmbUp, N.y * .5 + .5) * mix(uAoCol, vec3(1.), ao) * mix(uAoCol, vec3(1.), a.y); return alb * (amb + uSunCol * lit + uFringe * (lit * (1. - lit) * 4.) + uLamp * (lamp * uGlow));
 }
