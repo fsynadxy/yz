@@ -27,7 +27,7 @@ export class Hero {
     this.legs = ['left', 'right'].map((s, i) => { const u = B[s + 'UpperLeg'], l = B[s + 'LowerLeg'], f = B[s + 'Foot'], t = B[s + 'Toes'], H = at(u), K = at(l), A = at(f); return {u, l, f, t, uq: wq(u), lq: wq(l), fq: wq(f), tq: wq(t), L1: H.distanceTo(K), L2: K.distanceTo(A), d1: K.clone().sub(H).normalize(), d2: A.clone().sub(K).normalize(), ank: A, off: i * .5, side: i ? -1 : 1, from: 0, land: 0, high: 0, level: 0, was: false, up: false, ox: 0, oz: 0, oy: 0, psi: 0, gx: 0, gz: 0, gyaw: 0, plan: {}, air: {}, p: V(), q: Q(), tw: Q(), pole: V()}; });
     // whatever is added on top of a clip is taken off again before the next frame: the mixer only writes values which change
     this.base = {}; for (const k of ['hips', 'spine', 'chest', 'upperChest', 'neck', 'head', ...['left', 'right'].flatMap(s => ['UpperArm', 'LowerArm', 'Hand', 'UpperLeg', 'LowerLeg', 'Foot', 'Toes'].map(n => s + n))]) this.base[k] = B[k].quaternion.clone(); this.hip = B.hips.position.clone(); this.hq = wq(B.hips).invert(); this.spin = this.rate = this.over = 0; this.eyes = ['leftEye', 'rightEye'].map(k => ({b: B[k], pi: B[k].parent.getWorldQuaternion(Q()).invert(), q0: wq(B[k])}));
-    this.mover = new Mover({heightAt: () => 0, nav: {slide: (a, b, c, d) => [c, d]}}); this.pos = this.root.position; this.w = 0; this.fly = 0; this.sink = 0; this.low = 0; this.go = false; this.first = this.legs[0]; this.lean = 0; this.roll = 0; this.bt = -1; this.next = 1.5; this.look = [0, 0]; this.wt = this.wt2 = this.bow = this.led = this.wing = 0; this.beat = 0; this.fade = null; this.trunk = {}; this.lift = 0; this.name = ''; this.play('待机');
+    this.mover = new Mover({heightAt: () => 0, nav: {slide: (a, b, c, d) => [c, d]}}); this.pos = this.root.position; this.w = 0; this.fly = 0; this.sink = 0; this.low = 0; this.go = false; this.first = this.legs[0]; this.lean = 0; this.roll = 0; this.bt = -1; this.next = 1.5; this.look = [0, 0]; this.wt = this.wt2 = this.bow = this.led = this.wing = 0; this.beat = 0; this.fade = null; this.trunk = {}; this.lift = 0; this.name = this.due = ''; this.play('待机');
   }
   /** the outer wall of the lining of the train lies 3 cm deeper than drawn, so a squeezed fold never lets it through the cloth in front (same as in tools/viewer) */
   tuck(o) {
@@ -35,16 +35,18 @@ export class Hero {
     o.material.onBeforeCompile = s => { s.vertexShader = 'attribute float push;\n' + s.vertexShader.replace('#include <project_vertex>', '#include <project_vertex>\n{ vec4 q = projectionMatrix * (mvPosition + vec4(normalize(mvPosition.xyz) * push, 0.)); gl_Position.z = q.z / q.w * gl_Position.w; }'); }; o.material.customProgramCacheKey = () => 'tuck';
   }
   /** changes over to a clip with weights that start and end softly: a linear cross-fade would jerk the head at both ends */
-  play(k, fade = .35) { const a = this.act[k], b = this.now; if (!a || a === b && k === '待机') return; for (const n in this.act) { const c = this.act[n]; c.w0 = c.w; } if (!(a.w > 0) || k !== '待机') { a.reset(); if (a === b) a.w0 = 0; } a.enabled = true; a.play(); this.now = a; this.name = k; this.fade = b ? {t: 0, d: fade} : null; if (!b) this.weigh(1); }
+  play(k, fade = .35) { const a = this.act[k], b = this.now; if (!a || a === b && (k === '待机' || a.time < a.getClip().duration - .2)) return; for (const n in this.act) { const c = this.act[n]; c.w0 = c.w; } if (!(a.w > 0) || k !== '待机') { a.reset(); if (a === b) a.w0 = 0; } a.enabled = true; a.play(); this.now = a; this.name = k; this.fade = b ? {t: 0, d: fade} : null; if (!b) this.weigh(1); }
+  /** a gesture asked for while she is on her way: she stops first */
+  gesture(k) { this.mover.follow(null); this.mover.drive(0, 0); this.due = k; }
   weigh(k) { let rest = 0; for (const n in this.act) { const c = this.act[n]; if (c !== this.now) { c.w = c.w0 * (1 - k); rest += c.w; if (!c.w && c.isRunning()) c.stop(); } } this.now.w = 1 - rest; for (const n in this.act) this.act[n].setEffectiveWeight(this.act[n].w); }
   get yaw() { return this.mover.yaw; } get speed() { return this.mover.speed; } get path() { return this.mover.path; }
-  place(x, z, yaw, world) { this.world = world; this.mover.place(x, z, yaw, world); this.fresh = true; this.spin = this.rate = this.over = this.wt = this.wt2 = this.bow = this.led = this.wing = this.w = this.fly = this.sink = this.low = this.lean = this.roll = 0; this.go = false; for (const l of this.legs) { l.level = l.ox = l.oz = l.oy = 0; l.was = l.up = false; } this.pos.set(x, this.mover.y, z); }
+  place(x, z, yaw, world) { this.world = world; this.mover.place(x, z, yaw, world); this.fresh = true; this.spin = this.rate = this.over = this.wt = this.wt2 = this.bow = this.led = this.wing = this.w = this.fly = this.sink = this.low = this.lean = this.roll = 0; this.go = false; this.due = ''; for (const l of this.legs) { l.level = l.ox = l.oz = l.oy = 0; l.was = l.up = false; l.from = l.land = l.high = this.mover.y; } this.pos.set(x, this.mover.y, z); }
   follow(path, run) { this.mover.follow(path, run); } drive(x, z, run) { this.mover.drive(x, z, run); } jump() { this.mover.jump(); }
   /** extra turn round an axis of the character, on top of the pose */
   bend(b, axis, angle) { if (Math.abs(angle) < 1e-5) return; b.parent.getWorldQuaternion(_p); _q.setFromAxisAngle(axis, angle); b.quaternion.premultiply(_r.copy(_p).invert().multiply(_q).multiply(_p)); b.updateMatrixWorld(true); }
 
   update(dt, world, camera) {
-    dt = clamp(dt, 0, .1); this.world = world; const m = this.mover, B = this.bones; m.world = world;
+    dt = clamp(dt, 0, .1); this.world = world; const m = this.mover, B = this.bones; m.world = world; if (this.due) { if (m.wish || m.path) this.due = ''; else if (!m.moving) { this.play(this.due); this.due = ''; } }
     // a gesture gives way as soon as she moves. In the middle of 转身 she goes on from the direction she faces: the mover takes the turn over and the fading clip loses it
     if (m.moving && ONCE.includes(this.name)) { if (this.name === '转身') { m.yaw += this.spin; m.omega = this.rate; this.over = .45; } this.play('待机', .32); } m.update(dt);
     // ---- pose, in the space of the character
