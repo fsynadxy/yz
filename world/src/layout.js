@@ -68,16 +68,17 @@ export function soil(x, z) {
   h += free * (.20 * fbm(x * .11 + 3, z * .11, 3) + .10); h += .62 * Math.exp(-(((x - P.tree.x) ** 2 + (z - P.tree.z) ** 2) / 11)) * free; h += free * .55 * smooth(24, 34, z) * smooth(7, 13, Math.abs(x));
   return h - (1 - smooth(-.5, 3.4, e)) ** 2 * 1.15 * smooth(0, 1.5, paved(x, z)) - (r < 13.2 ? .06 : 0);
 }
+// a flight of steps: t counts treads from the upper edge. Exact: the tread itself. Smooth: a ramp through the middle of the treads, half a step early, so the body is never more than half a step off
+const steps = (t, n, rise, smoothSteps) => smoothSteps ? rise * clamp(t + .5, 0, n) : t <= 0 ? 0 : rise * Math.min(Math.floor(t) + 1, n);
 /** height of the surface that feet stand on. smoothSteps: stairs as ramps (for moving the body), otherwise the exact tread (for placing feet) */
 export function height(x, z, smoothSteps = false) {
-  const r = Math.hypot(x, z), d = P.dial; if (r <= d.rim) return 0;
-  if (r < d.out) return smoothSteps ? -d.rise * (r - d.rim) / d.run : -d.rise * (Math.floor((r - d.rim) / d.run) + 1);
+  const r = Math.hypot(x, z), d = P.dial; if (r < d.out + .3) return -steps((r - d.rim) / d.run, d.n, d.rise, smoothSteps);
   if (r < 13.1) return G;
-  const n = P.north, s = P.south; if (Math.abs(x) < n.half + .2 && z < n.z0 && z > n.z1) { const t = (n.z0 - z) / n.run; return G - n.rise * (smoothSteps ? t : Math.floor(t) + 1); }
+  const n = P.north, s = P.south, lip = .24; if (Math.abs(x) < n.half + .2 && z < n.z0 + lip && z > n.z1) return G - steps((n.z0 - z) / n.run, n.n, n.rise, smoothSteps);
   if (Math.hypot(x, z - P.terrace.z) < P.terrace.r && z <= n.z1 + .8) return P.terrace.y; if (Math.abs(x) < n.half + 2 && z < n.z0 + .01 && z <= n.z1) return P.terrace.y; if (Math.abs(x) < 5.6 && z <= -13 && z >= n.z0) return G;
-  if (Math.abs(x) < s.half + .2 && z > s.z0 && z < s.z1) { const t = (z - s.z0) / s.run; return G - s.rise * (smoothSteps ? t : Math.floor(t) + 1); }
-  if (Math.abs(x) < 3.4 && z >= 12 && z <= s.z0) return G; if (Math.abs(x) < 1.9 && z >= s.z1 && z < 44) return P.low; if (Math.hypot(x, z - P.landing.z) < P.landing.r) return P.low;
-  const v = P.pavilion, q = Math.hypot(x - v.x, z - v.z); if (q < v.r) return v.y; if (q < v.r + .84) return smoothSteps ? mix(v.y, G, (q - v.r) / .84) : v.y - .15 * (Math.floor((q - v.r) / .42) + 1);
+  if (Math.abs(x) < s.half + .2 && z > s.z0 - lip && z < s.z1) return G - steps((z - s.z0) / s.run, s.n, s.rise, smoothSteps);
+  if (Math.abs(x) < 3.4 && z >= 12 && z <= s.z0) return G; if (Math.abs(x) < 3.5 && z >= s.z1 && z < s.z1 + 1.3) return P.low; if (Math.abs(x) < 1.9 && z >= s.z1 && z < 44) return P.low; if (Math.hypot(x, z - P.landing.z) < P.landing.r) return P.low;
+  const v = P.pavilion, q = Math.hypot(x - v.x, z - v.z); if (q < v.r + .84) return v.y - steps((q - v.r) / .42, 2, .15, smoothSteps);
   const w = P.seat; if (Math.hypot(x - w.x, z - w.z) < w.r) return G + .02;
   return soil(x, z) + (pathDist(x, z) < 0 ? .03 : 0);
 }

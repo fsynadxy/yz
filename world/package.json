@@ -6,7 +6,8 @@
   "scripts": {
     "build": "node preview/build.mjs",
     "bake:ao": "node tools/bake-ao.mjs",
-    "test": "node tools/test-nav.mjs"
+    "test": "node tools/test-nav.mjs && node tools/test-move.mjs",
+    "test:page": "node dev/motion.mjs && node dev/e2e.mjs"
   },
   "dependencies": {
     "three": "0.188.0"
